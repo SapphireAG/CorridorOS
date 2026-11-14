@@ -1,0 +1,68 @@
+import { fixedClock, type Invoice } from '@corridor/core';
+import { getScenario, SCENARIOS, type Scenario } from '@corridor/scenarios';
+
+export interface StoredInvoice {
+  id: string;
+  scenarioId: string | null;
+  invoice: Invoice;
+  /** The demo instant this invoice was received; it is quoted as of this instant. */
+  asOf: string;
+}
+
+/**
+ * In-memory store for the prototype. Phase 5 replaces it with the Postgres event store;
+ * the routes below only use this interface.
+ */
+export function createStore(defaultScenarioId: string) {
+  const start = getScenario(defaultScenarioId) ?? SCENARIOS[0]!;
+  const clock = fixedClock(start.clock);
+  const invoices = new Map<string, StoredInvoice>();
+  let activeScenarioId = start.id;
+
+  const fromScenario = (s: Scenario): StoredInvoice => ({
+    id: `inv_${s.letter}_${s.invoice.invoiceNumber.replace(/[^A-Za-z0-9]/g, '').toLowerCase()}`,
+    scenarioId: s.id,
+    invoice: s.invoice,
+    asOf: s.clock,
+  });
+
+  function reset() {
+    invoices.clear();
+    for (const s of SCENARIOS) {
+      const si = fromScenario(s);
+      invoices.set(si.id, si);
+    }
+    clock.set(start.clock);
+    activeScenarioId = start.id;
+  }
+  reset();
+
+  return {
+    clock,
+    reset,
+    get activeScenarioId() {
+      return activeScenarioId;
+    },
+    list: () => [...invoices.values()].sort((a, b) => (a.asOf < b.asOf ? 1 : a.asOf > b.asOf ? -1 : a.id < b.id ? -1 : 1)),
+    get: (id: string) => invoices.get(id),
+    /** Load (or reload) a scenario: its invoice is reset and the demo clock jumps to its instant. */
+    loadScenario(id: string): StoredInvoice | undefined {
+      const s = getScenario(id);
+      if (!s) return undefined;
+      const si = fromScenario(s);
+      invoices.set(si.id, si);
+      clock.set(s.clock);
+      activeScenarioId = s.id;
+      return si;
+    },
+    addInvoice(invoice: Invoice): StoredInvoice {
+      const now = clock.now().toISOString();
+      const n = [...invoices.values()].filter((i) => i.scenarioId === null).length + 1;
+      const si: StoredInvoice = { id: `inv_u${n}_${invoice.invoiceNumber.replace(/[^A-Za-z0-9]/g, '').toLowerCase()}`, scenarioId: null, invoice, asOf: now };
+      invoices.set(si.id, si);
+      return si;
+    },
+  };
+}
+
+export type Store = ReturnType<typeof createStore>;

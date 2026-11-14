@@ -4,7 +4,9 @@
   "type": "module",
   "description": "Orchestration layer for MSME export payments: one invoice, two rails, one deterministic decision.",
   "packageManager": "pnpm@9.15.4",
-  "engines": { "node": ">=20.9" },
+  "engines": {
+    "node": ">=20.9"
+  },
   "scripts": {
     "test": "vitest run",
     "test:watch": "vitest",
@@ -20,5 +22,10 @@
     "typescript": "~5.9.3",
     "typescript-eslint": "^8.46.0",
     "vitest": "^3.2.4"
+  },
+  "pnpm": {
+    "overrides": {
+      "light-my-request": "6.6.0"
+    }
   }
 }
