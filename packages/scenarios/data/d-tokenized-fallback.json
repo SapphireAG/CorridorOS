@@ -1,0 +1,43 @@
+{
+  "id": "d-tokenized-fallback",
+  "letter": "d",
+  "title": "Tokenized fails mid-settlement and falls back",
+  "story": "The tokenized route is recommended, but the FX provider endorsement times out before the PvP commits. Neither leg moved. CorridorOS re-quotes and settles on the correspondent route automatically.",
+  "clock": "2026-11-19T06:00:00.000Z",
+  "invoice": {
+    "invoiceNumber": "KTX-2026-0151",
+    "issueDate": "2026-11-10",
+    "shipmentDate": "2026-11-12",
+    "dueDate": "2026-11-19",
+    "currency": "SGD",
+    "exporter": {
+      "name": "Kaveri Textiles Pvt Ltd",
+      "iec": "AABCK4821M",
+      "gstin": "29AABCK4821M1Z3",
+      "pan": "AABCK4821M",
+      "bankBic": "ADBKINBBXXX",
+      "accountRef": "CA-104821"
+    },
+    "buyer": {
+      "id": "BUY-SG-001",
+      "name": "Lion City Apparel Pte Ltd",
+      "country": "SG",
+      "bankBic": "BYBKSGSGXXX"
+    },
+    "lineItems": [
+      {
+        "description": "Organic cotton bedsheets",
+        "hsCode": "63022100",
+        "quantity": 600,
+        "unitPriceMinor": "2600"
+      }
+    ],
+    "amountMinor": "1560000"
+  },
+  "faults": {
+    "tokenizedFailsBeforeFinality": "FX provider endorsement timed out before commit"
+  },
+  "expect": {
+    "balanced": "tokenized"
+  }
+}

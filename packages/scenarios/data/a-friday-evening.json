@@ -1,0 +1,47 @@
+{
+  "id": "a-friday-evening",
+  "letter": "a",
+  "title": "Tokenized wins on Friday evening",
+  "story": "Kaveri Textiles gets paid at 18:30 SGT on a Friday. The correspondent route has missed the Singapore cut-off and waits for Monday; the tokenized route settles PvP in minutes and lands INR in the 16:30 IST payout window.",
+  "clock": "2026-11-20T10:30:00.000Z",
+  "invoice": {
+    "invoiceNumber": "KTX-2026-0142",
+    "issueDate": "2026-11-02",
+    "shipmentDate": "2026-11-05",
+    "dueDate": "2026-11-20",
+    "currency": "SGD",
+    "exporter": {
+      "name": "Kaveri Textiles Pvt Ltd",
+      "iec": "AABCK4821M",
+      "gstin": "29AABCK4821M1Z3",
+      "pan": "AABCK4821M",
+      "bankBic": "ADBKINBBXXX",
+      "accountRef": "CA-104821"
+    },
+    "buyer": {
+      "id": "BUY-SG-001",
+      "name": "Lion City Apparel Pte Ltd",
+      "country": "SG",
+      "bankBic": "BYBKSGSGXXX"
+    },
+    "lineItems": [
+      {
+        "description": "Hand-block printed cotton kurtas",
+        "hsCode": "62114210",
+        "quantity": 800,
+        "unitPriceMinor": "1000"
+      },
+      {
+        "description": "Cotton dupattas",
+        "hsCode": "62149040",
+        "quantity": 434,
+        "unitPriceMinor": "1000"
+      }
+    ],
+    "amountMinor": "1234000"
+  },
+  "expect": {
+    "balanced": "tokenized",
+    "cheapest": "tokenized"
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "id": "c-compliance-removes-route",
+  "letter": "c",
+  "title": "Compliance gate removes the tokenized route",
+  "story": "BuyerBankSG has not written a ComplianceAttestation for this buyer on the tokenized network. The tokenized route fails the compliance gate and is removed before scoring; it is shown greyed out with the reason, and the correspondent route proceeds.",
+  "clock": "2026-11-19T03:00:00.000Z",
+  "invoice": {
+    "invoiceNumber": "PPC/EXP/2026/311",
+    "issueDate": "2026-11-09",
+    "shipmentDate": "2026-11-11",
+    "dueDate": "2026-11-25",
+    "currency": "SGD",
+    "exporter": {
+      "name": "Pune Precision Components Pvt Ltd",
+      "iec": "AAECP3307H",
+      "gstin": "27AAECP3307H1Z9",
+      "pan": "AAECP3307H",
+      "bankBic": "ADBKINBBXXX",
+      "accountRef": "CA-303307"
+    },
+    "buyer": {
+      "id": "BUY-SG-003",
+      "name": "Marina Marine Engineering Pte Ltd",
+      "country": "SG",
+      "bankBic": "BYBKSGSGXXX"
+    },
+    "lineItems": [
+      {
+        "description": "Precision bearing housings",
+        "hsCode": "84833000",
+        "quantity": 120,
+        "unitPriceMinor": "4500"
+      },
+      {
+        "description": "Machined transmission shafts",
+        "hsCode": "84831099",
+        "quantity": 40,
+        "unitPriceMinor": "8000"
+      }
+    ],
+    "amountMinor": "860000"
+  },
+  "expect": {
+    "balanced": "correspondent"
+  }
+}

@@ -1,0 +1,48 @@
+{
+  "id": "b-small-midweek",
+  "letter": "b",
+  "title": "Correspondent wins a small mid-week invoice",
+  "story": "A SGD 1,000 spice shipment paid on a Wednesday morning. Both routes land the same day; the tokenized route's fixed network and liquidity fee outweighs its tighter FX spread on a small ticket, so the correspondent route lands more INR.",
+  "clock": "2026-11-18T02:00:00.000Z",
+  "invoice": {
+    "invoiceNumber": "SMS-26-0907",
+    "issueDate": "2026-11-04",
+    "shipmentDate": "2026-11-06",
+    "dueDate": "2026-11-18",
+    "currency": "SGD",
+    "exporter": {
+      "name": "Shree Malabar Spices LLP",
+      "iec": "AAJFS7712Q",
+      "gstin": "32AAJFS7712Q1ZK",
+      "pan": "AAJFS7712Q",
+      "bankBic": "ADBKINBBXXX",
+      "accountRef": "CA-207712"
+    },
+    "buyer": {
+      "id": "BUY-SG-002",
+      "name": "Straits Fine Foods Pte Ltd",
+      "country": "SG",
+      "bankBic": "BYBKSGSGXXX"
+    },
+    "lineItems": [
+      {
+        "description": "Tellicherry black pepper, 25 kg",
+        "hsCode": "09041140",
+        "quantity": 8,
+        "unitPriceMinor": "9000"
+      },
+      {
+        "description": "Green cardamom, 5 kg",
+        "hsCode": "09083120",
+        "quantity": 4,
+        "unitPriceMinor": "7000"
+      }
+    ],
+    "amountMinor": "100000"
+  },
+  "expect": {
+    "balanced": "correspondent",
+    "cheapest": "correspondent",
+    "fastest": "tokenized"
+  }
+}

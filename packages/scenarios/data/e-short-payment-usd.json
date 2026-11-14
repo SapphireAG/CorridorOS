@@ -1,0 +1,52 @@
+{
+  "id": "e-short-payment-usd",
+  "letter": "e",
+  "title": "Short payment caught by reconciliation (USD via New York)",
+  "story": "A USD-invoiced shipment clears through a New York correspondent, across US Thanksgiving. Only the correspondent route is eligible (no tokenized USD). An intermediary takes an unadvertised USD 25, and reconciliation flags the short payment and the deducting bank.",
+  "clock": "2026-11-25T08:00:00.000Z",
+  "invoice": {
+    "invoiceNumber": "DLW-0526-77",
+    "issueDate": "2026-11-12",
+    "shipmentDate": "2026-11-14",
+    "dueDate": "2026-11-25",
+    "currency": "USD",
+    "exporter": {
+      "name": "Deccan Leather Works",
+      "iec": "AAMPD5520L",
+      "gstin": "33AAMPD5520L1ZV",
+      "pan": "AAMPD5520L",
+      "bankBic": "ADBKINBBXXX",
+      "accountRef": "CA-405520"
+    },
+    "buyer": {
+      "id": "BUY-SG-004",
+      "name": "Orchard Leather Goods Pte Ltd",
+      "country": "SG",
+      "bankBic": "BYBKSGSGXXX"
+    },
+    "lineItems": [
+      {
+        "description": "Full-grain leather handbags",
+        "hsCode": "42022110",
+        "quantity": 150,
+        "unitPriceMinor": "5000"
+      },
+      {
+        "description": "Leather wallets",
+        "hsCode": "42023110",
+        "quantity": 200,
+        "unitPriceMinor": "1000"
+      }
+    ],
+    "amountMinor": "950000"
+  },
+  "faults": {
+    "correspondentExtraDeduction": {
+      "currency": "USD",
+      "minor": "2500"
+    }
+  },
+  "expect": {
+    "balanced": "correspondent"
+  }
+}
