@@ -1,6 +1,7 @@
 {
   "name": "corridoros",
   "private": true,
+  "type": "module",
   "description": "Orchestration layer for MSME export payments: one invoice, two rails, one deterministic decision.",
   "packageManager": "pnpm@9.15.4",
   "engines": { "node": ">=20.9" },
