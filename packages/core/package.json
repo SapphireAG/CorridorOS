@@ -7,7 +7,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./money": "./src/money/index.ts",
-    "./time": "./src/time/index.ts"
+    "./time": "./src/time/index.ts",
+    "./testing": "./src/testing/fixtures.ts"
   },
   "scripts": { "typecheck": "tsc -p tsconfig.json" },
   "dependencies": {

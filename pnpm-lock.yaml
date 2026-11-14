@@ -39,6 +39,12 @@ importers:
         specifier: ^3.25.76
         version: 3.25.76
 
+  packages/routes:
+    dependencies:
+      '@corridor/core':
+        specifier: workspace:*
+        version: link:../core
+
 packages:
 
   '@esbuild/aix-ppc64@0.28.2':

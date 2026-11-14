@@ -1,0 +1,10 @@
+{
+  "name": "@corridor/routes",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Route adapters behind one RouteAdapter interface: correspondent simulator and tokenized (PvP) route.",
+  "exports": { ".": "./src/index.ts" },
+  "scripts": { "typecheck": "tsc -p tsconfig.json" },
+  "dependencies": { "@corridor/core": "workspace:*" }
+}

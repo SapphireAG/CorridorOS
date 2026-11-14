@@ -39,13 +39,17 @@ describe('nextWindow', () => {
     const at = fromZoned('2026-11-20', '18:30', 'Asia/Singapore');
     const w = nextWindow(SG, at, '09:00', '15:00');
     expect(toZoned(w.start, 'Asia/Singapore')).toMatchObject({ date: '2026-11-23', time: '09:00' });
-    expect(w.delays).toEqual(['after the 15:00 cut-off']);
+    expect(w.delays).toEqual([
+      { kind: 'cutoff', cutoff: '15:00', date: '2026-11-20' },
+      { kind: 'closed', date: '2026-11-21', reason: 'Saturday' },
+      { kind: 'closed', date: '2026-11-22', reason: 'Sunday' },
+    ]);
   });
 
   it('names holidays that push the window out', () => {
     const at = fromZoned('2026-12-24', '16:00', 'Asia/Singapore');
     const w = nextWindow(SG, at, '09:00', '15:00');
     expect(toZoned(w.start, 'Asia/Singapore').date).toBe('2026-12-28');
-    expect(w.delays).toContain('Christmas Day (Singapore closed)');
+    expect(w.delays).toContainEqual({ kind: 'closed', date: '2026-12-25', reason: 'Christmas Day' });
   });
 });

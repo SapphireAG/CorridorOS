@@ -29,11 +29,15 @@ export function closedReason(cal: BusinessCalendar, date: string): string | null
   return null;
 }
 
+export type WindowDelay =
+  | { kind: 'cutoff'; cutoff: string; date: string }
+  | { kind: 'closed'; date: string; reason: string };
+
 export interface WindowResult {
   /** The earliest instant >= `at` inside the window. */
   start: Date;
-  /** Human-readable reasons for any delay, e.g. "missed 15:00 SGT cut-off". */
-  delays: string[];
+  /** Why the instruction waited, if it did: a missed cut-off and/or closed days (holidays named). */
+  delays: WindowDelay[];
 }
 
 /**
@@ -42,20 +46,25 @@ export interface WindowResult {
  */
 export function nextWindow(cal: BusinessCalendar, at: Date, opens: string, cutoff: string): WindowResult {
   const z = toZoned(at, cal.tz);
-  const delays: string[] = [];
+  const delays: WindowDelay[] = [];
   let date = z.date;
   if (isBusinessDay(cal, date)) {
     if (z.minutesOfDay < toMinutes(opens)) return { start: fromZoned(date, opens, cal.tz), delays };
     if (z.minutesOfDay <= toMinutes(cutoff)) return { start: at, delays };
-    delays.push(`after the ${cutoff} cut-off`);
+    delays.push({ kind: 'cutoff', cutoff, date });
   } else {
-    delays.push(`${closedReason(cal, date)} (${cal.label} closed)`);
+    delays.push({ kind: 'closed', date, reason: closedReason(cal, date) ?? 'closed' });
   }
   date = addDays(date, 1);
   while (!isBusinessDay(cal, date)) {
-    const h = cal.holidays.get(date);
-    if (h) delays.push(`${h} (${cal.label} closed)`);
+    delays.push({ kind: 'closed', date, reason: closedReason(cal, date) ?? 'closed' });
     date = addDays(date, 1);
   }
   return { start: fromZoned(date, opens, cal.tz), delays };
+}
+
+/** Same local time on the next business day (used for "latest" ETAs). */
+export function sameTimeNextBusinessDay(cal: BusinessCalendar, at: Date): Date {
+  const z = toZoned(at, cal.tz);
+  return fromZoned(nextBusinessDay(cal, z.date), z.time, cal.tz);
 }
