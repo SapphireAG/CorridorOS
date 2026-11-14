@@ -1,0 +1,23 @@
+{
+  "name": "corridoros",
+  "private": true,
+  "description": "Orchestration layer for MSME export payments: one invoice, two rails, one deterministic decision.",
+  "packageManager": "pnpm@9.15.4",
+  "engines": { "node": ">=20.9" },
+  "scripts": {
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "pnpm -r --parallel typecheck",
+    "lint": "eslint .",
+    "dev": "pnpm --parallel --filter @corridor/api --filter @corridor/web dev",
+    "demo": "DEMO_SCENARIO=a-friday-evening pnpm dev"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.0",
+    "@types/node": "^20.19.0",
+    "eslint": "^9.39.0",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.46.0",
+    "vitest": "^3.2.4"
+  }
+}
