@@ -43,7 +43,13 @@ export function createStore(defaultScenarioId: string) {
     get activeScenarioId() {
       return activeScenarioId;
     },
-    list: () => [...invoices.values()].sort((a, b) => (a.asOf < b.asOf ? 1 : a.asOf > b.asOf ? -1 : a.id < b.id ? -1 : 1)),
+    /** Uploaded invoices first (newest first), then the seeded scenarios a to f. */
+    list: () =>
+      [...invoices.values()].sort((a, b) => {
+        if (!a.scenarioId !== !b.scenarioId) return a.scenarioId ? 1 : -1;
+        if (!a.scenarioId) return a.asOf < b.asOf ? 1 : -1;
+        return a.id < b.id ? -1 : 1;
+      }),
     get: (id: string) => invoices.get(id),
     /** Load (or reload) a scenario: its invoice is reset and the demo clock jumps to its instant. */
     loadScenario(id: string): StoredInvoice | undefined {

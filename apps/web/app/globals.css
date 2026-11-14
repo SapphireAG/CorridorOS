@@ -1,0 +1,26 @@
+@import 'tailwindcss';
+
+/* One accent colour, calm neutrals. Light theme only: the compare screen is projected. */
+@theme {
+  --color-accent: #0f4c81;
+  --color-accent-soft: #e8f0f8;
+  --color-ink: #0f172a;
+  --color-muted: #64748b;
+  --color-line: #e2e8f0;
+  --color-canvas: #f6f7f9;
+  --color-fail: #b42318;
+  --color-fail-soft: #fef3f2;
+  --color-pass: #067647;
+  --font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+:root {
+  color-scheme: light;
+}
+
+body {
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  font-feature-settings: 'tnum' 1;
+}

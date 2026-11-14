@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./money": "./src/money/index.ts",
     "./time": "./src/time/index.ts",
+    "./optimizer": "./src/optimizer/index.ts",
     "./testing": "./src/testing/fixtures.ts"
   },
   "scripts": { "typecheck": "tsc -p tsconfig.json" },

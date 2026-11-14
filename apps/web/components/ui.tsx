@@ -1,0 +1,51 @@
+import type { ReactNode } from 'react';
+
+export function SimulatedTag({ className = '' }: { className?: string }) {
+  return (
+    <span
+      title="Illustrative seed data, not real fees or rates"
+      className={`inline-flex items-center rounded border border-line px-1.5 py-px text-[10px] font-medium uppercase tracking-wide text-muted ${className}`}
+    >
+      simulated
+    </span>
+  );
+}
+
+const STATUS: Record<string, { label: string; cls: string }> = {
+  QUOTED: { label: 'Quoted', cls: 'bg-accent-soft text-accent' },
+  COMPLIANCE_FAILED: { label: 'Compliance failed', cls: 'bg-fail-soft text-fail' },
+};
+
+export function StatusChip({ status }: { status: string }) {
+  const s = STATUS[status] ?? { label: status, cls: 'bg-slate-100 text-slate-700' };
+  return <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${s.cls}`}>{s.label}</span>;
+}
+
+export function ScenarioChip({ letter }: { letter: string }) {
+  return (
+    <span className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-line bg-white text-xs font-semibold text-muted">
+      {letter}
+    </span>
+  );
+}
+
+export function Card({ children, className = '' }: { children: ReactNode; className?: string }) {
+  return <div className={`rounded-xl border border-line bg-white ${className}`}>{children}</div>;
+}
+
+export function PageTitle({ title, sub, actions }: { title: string; sub?: ReactNode; actions?: ReactNode }) {
+  return (
+    <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+        {sub ? <p className="mt-1 text-sm text-muted">{sub}</p> : null}
+      </div>
+      {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
+    </div>
+  );
+}
+
+export const buttonCls =
+  'inline-flex items-center gap-1.5 rounded-lg border border-line bg-white px-3 py-2 text-sm font-medium text-ink hover:bg-slate-50 disabled:opacity-50';
+export const primaryButtonCls =
+  'inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-2 text-sm font-medium text-white hover:opacity-90 disabled:opacity-50';
