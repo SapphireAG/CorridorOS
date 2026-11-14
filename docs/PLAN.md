@@ -1,15 +1,39 @@
 # CorridorOS build plan and progress
 
-## Status (paused 2026-11-15)
+Build order follows CLAUDE.md. Each phase ends with passing tests and a commit.
 
-Done (not yet test-verified):
-- Phase 1 scaffold: pnpm workspace (pinned pnpm@9.15.4, Node 20+), strict tsconfig, eslint (bans Date.now/Math.random in domain code), vitest, docker compose Postgres, CI workflow, .env.example.
-- Phase 2 core (partial): money (bigint, banker's rounding only in `money/convert.ts`, Indian grouping), time/calendars (Intl-based, injected Clock), invoice Zod schema + canonical hash, compliance gate (invoice-scoped and route-scoped checks), deterministic optimizer with plain-language explanations. Tests written for money, time, compliance and optimizer.
+| # | Phase | Status |
+|---|---|---|
+| 1 | Scaffold: pnpm workspace, strict TS, eslint, vitest, docker compose Postgres, CI | Done |
+| 2 | core: money, invoice + hash, compliance gate, optimizer + explanations | Done (reconciliation, audit hash chain: to do) |
+| 3 | routes/correspondent: hops, SG/IN/US calendars, cut-offs, deductions, spread, pacs.008-like message | Done |
+| 4 | ledger fake + routes/tokenized | Tokenized quote and eligibility done; `packages/ledger` fake and settle: to do |
+| 5 | api: event-sourced workflow engine, SSE timeline | REST quotes API done (in-memory); workflow engine, Postgres events, SSE: to do |
+| 6 | scenarios: six seeded scenarios, fixed clock | Data + runner done; d/e/f behaviours need phases 4 and 5 |
+| 7 | chaincode: five contracts, mocked-stub tests | Designed in [ARCHITECTURE.md](ARCHITECTURE.md); to do |
+| 8 | network: 4-org DRUNIX/Fabric, `LEDGER=drunix` | Needs DRUNIX repo URLs (human in the loop) |
+| 9 | web: exporter view, auditor verify, bank view | Invoices + compare screen done; timeline, settled, auditor, bank: to do |
+| 10 | Demo hardening: `pnpm demo`, reset, recorded video | `pnpm demo` starts the seeded app; rest to do |
 
-Resume here:
-1. Fix the vitest start-up error (ERR_REQUIRE_ESM loading vitest.config.ts): add `"type": "module"` to the root package.json, or rename the config to `vitest.config.mts`. Then run `pnpm test` and fix any failures.
-2. packages/routes: RouteAdapter interface, IN/SG/US calendars (illustrative), correspondent simulator (hops, cut-offs, deductions, spread), tokenized quote (FX provider spread, fixed fee, PvP + INR payout windows; SGD only).
-3. packages/scenarios: six scenario JSON files with fixed clocks (a: Fri 20 Nov 2026 18:30 SGT, tokenized wins; b: Wed 18 Nov small invoice, correspondent wins).
-4. apps/api: Fastify, in-memory store, GET /api/invoices, GET /api/invoices/:id/quotes?profile=.
-5. apps/web: Next.js + Tailwind, role switcher, banner, demo clock, invoices list, compare screen.
-6. docs/ARCHITECTURE.md: 4-org ledger design (ADBankIN, BuyerBankSG, FXProvider, Auditor), the five contracts, private data collections, endorsement policies, and how the 3 UI roles map to org identities.
+## Next steps, in order
+
+1. **core/reconciliation**: expected vs received, short-payment detection, deducting bank (scenario e).
+2. **core/audit**: hash-chained event log + verify function (shared by API and the auditor's browser).
+3. **packages/ledger**: `Ledger` interface + `InMemoryLedger` that enforces the same rules as the chaincode
+   (registry duplicates, issuer-only mint/burn, allow-lists, atomic PvP, attestations, anchors). Implement `PvpPort`.
+4. **Workflow engine** in apps/api: states `INVOICE_RECEIVED -> ... -> AUDITED`, idempotent steps
+   (key = workflowId + step + hash), fallback on `FAILED_BEFORE_FINALITY`, events in Postgres, SSE stream.
+5. **web**: confirm route -> live timeline (SSE) -> settled view with reconciliation and the realisation record.
+6. **web**: auditor search + Verify; bank view (compliance queue, in-flight, liquidity, exceptions).
+7. **chaincode/corridor**, then the network (after the team shares DRUNIX docs).
+8. README screenshot, `docs/DEMO.md`, LICENSE (ask the team which).
+
+## Decisions taken
+
+- **Node >= 20.19 (22 recommended).** Current Tailwind and Fastify tooling `require()` ES modules, which
+  Node 20 only supports from 20.19. Node 20 itself reached end of life in April 2026.
+- **pnpm pinned to 9.15.4** via `packageManager`.
+- **Balanced profile** = mean of net and worst-case INR, minus the cost of waiting at 12% p.a.
+  (illustrative), so every trade-off can be explained in rupees.
+- **Each seeded invoice is quoted at its own scenario instant**, and the header clock shows that instant on
+  the invoice page.
