@@ -19,7 +19,7 @@ import {
   type QuoteStep,
   type WindowDelay,
 } from '@corridor/core';
-import type { RouteAdapter, RouteContext, SettlementResult } from '../adapter';
+import type { PayoutResult, RouteAdapter, RouteContext, SettlementResult } from '../adapter';
 import { IN, SG, US } from '../calendars';
 import { deterministicId } from '../ids';
 
@@ -214,7 +214,9 @@ export function createCorrespondentAdapter(opts: CorrespondentOptions = {}): Rou
       let received = quote.netInr;
       if (extra) {
         received = sub(received, convert(extra, quote.appliedRate, 'INR'));
-        deductions.push({ label: 'Unadvertised deduction', party: 'Unknown intermediary', kind: 'deduction', amount: extra, simulated: true });
+        // Reported in the payment's charges information (pacs.008 ChrgsInf) by the intermediary that took it.
+        const by = corridors[ctx.invoice.currency].hops.find((h) => h.role === 'intermediary')?.party ?? 'An intermediary bank';
+        deductions.push({ label: 'Unadvertised deduction', party: by, kind: 'deduction', amount: extra, simulated: true });
       }
       return {
         ok: true,
@@ -222,11 +224,17 @@ export function createCorrespondentAdapter(opts: CorrespondentOptions = {}): Rou
           routeId: 'correspondent',
           quoteId: quote.quoteId,
           settledAt: quote.etaAt,
+          payoutAt: quote.etaAt,
           receivedInr: received,
           deductions,
           reference: deterministicId('uetr', [quote.quoteId]),
         },
       };
+    },
+
+    async payout(settlement, ctx): Promise<PayoutResult> {
+      // The beneficiary bank credits the exporter on the last hop; the invoice number travels as remittance info.
+      return { ok: true, value: { paidAt: settlement.payoutAt, credit: settlement.receivedInr, reference: ctx.invoice.invoiceNumber } };
     },
   };
 }

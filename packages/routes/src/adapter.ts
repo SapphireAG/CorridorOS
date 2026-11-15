@@ -47,11 +47,16 @@ export interface Eligibility {
 export interface Settlement {
   routeId: RouteId;
   quoteId: string;
+  /** Settlement final: PvP committed, or the last correspondent hop done. */
   settledAt: string;
+  /** When INR is credited to the exporter's account (the bank's payout window). */
+  payoutAt: string;
   receivedInr: Money;
   deductions: FeeLine[];
   /** Bank / ledger reference: a pacs.008-like UETR or a ledger transaction id. */
   reference: string;
+  /** Set when settlement committed on the shared ledger. */
+  ledgerTxId?: string;
 }
 
 export type SettlementErrorCode =
@@ -62,6 +67,14 @@ export type SettlementErrorCode =
 
 export type SettlementResult = Result<Settlement, SettlementErrorCode>;
 
+export interface Payout {
+  paidAt: string;
+  credit: Money;
+  /** Reference the credit carries on the exporter's account statement. */
+  reference: string;
+}
+export type PayoutResult = Result<Payout, 'LEDGER_UNAVAILABLE' | 'PAYOUT_FAILED'>;
+
 /** Every rail implements this. Adding a third rail = one more adapter; nothing else changes. */
 export interface RouteAdapter {
   id: RouteId;
@@ -69,4 +82,6 @@ export interface RouteAdapter {
   eligibility(ctx: RouteContext): Promise<Eligibility>;
   quote(ctx: RouteContext): Promise<Quote>;
   settle(quote: Quote, ctx: RouteContext): Promise<SettlementResult>;
+  /** Credit INR to the exporter after settlement (e.g. redeem tINR). */
+  payout(settlement: Settlement, ctx: RouteContext): Promise<PayoutResult>;
 }

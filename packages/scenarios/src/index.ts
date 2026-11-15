@@ -1,5 +1,6 @@
 import {
   evaluateCompliance,
+  fixedClock,
   InvoiceSchema,
   invoiceHash,
   money,
@@ -17,6 +18,7 @@ import {
   type RouteAdapter,
   type RouteContext,
 } from '@corridor/routes';
+import { InMemoryLedger, LedgerClient, seedLedger } from '@corridor/ledger';
 import { z } from 'zod';
 import a from '../data/a-friday-evening.json';
 import b from '../data/b-small-midweek.json';
@@ -24,7 +26,7 @@ import c from '../data/c-compliance-removes-route.json';
 import d from '../data/d-tokenized-fallback.json';
 import e from '../data/e-short-payment-usd.json';
 import f from '../data/f-duplicate-invoice.json';
-import { SEED_MARKET, SEED_NETWORK, SEED_REF_DATA } from './seed';
+import { LEDGER_SEED, SEED_MARKET, SEED_REF_DATA } from './seed';
 
 export * from './seed';
 
@@ -58,26 +60,68 @@ export function getScenario(id: string): Scenario | undefined {
 
 export const invoiceIdOf = (inv: Invoice): string => `inv_${invoiceHash(inv).slice(0, 12)}`;
 
-export function buildContext(s: Scenario, now: Date = new Date(s.clock)): RouteContext {
-  return {
-    invoiceId: invoiceIdOf(s.invoice),
-    invoice: s.invoice,
-    now,
-    market: SEED_MARKET,
-    compliance: evaluateCompliance(s.invoice, SEED_REF_DATA, now.toISOString().slice(0, 10)),
-    tokenNetwork: SEED_NETWORK,
-  };
+/** Stable id for a scenario's invoice: inv_a_ktx20260142. */
+export const scenarioInvoiceId = (s: Scenario): string =>
+  `inv_${s.letter}_${s.invoice.invoiceNumber.replace(/[^A-Za-z0-9]/g, '').toLowerCase()}`;
+
+/** One workflow per invoice. */
+export const workflowIdFor = (invoiceId: string): string => `wf_${invoiceId.replace(/^inv_/, '')}`;
+
+/** Everything a demo run needs: a fixed clock, a seeded in-memory ledger, and context and adapter builders. */
+export interface DemoEnv {
+  clock: ReturnType<typeof fixedClock>;
+  ledger: InMemoryLedger;
+  client: LedgerClient;
+  contextFor(invoiceId: string, invoice: Invoice, now: Date): Promise<RouteContext>;
+  adaptersFor(s: Scenario | undefined): RouteAdapter[];
 }
 
-/** The adapters for a scenario, with its faults wired in. */
-export function adaptersFor(s: Scenario): RouteAdapter[] {
-  const extra = s.faults.correspondentExtraDeduction;
-  return [
-    createCorrespondentAdapter({
-      faults: extra ? { extraDeduction: () => money(extra.currency, BigInt(extra.minor)) } : undefined,
-    }),
-    createTokenizedAdapter(),
-  ];
+export async function createDemoEnv(startIso: string = SCENARIOS[0]!.clock): Promise<DemoEnv> {
+  const clock = fixedClock(startIso);
+  // Scenario d: the FX provider's peer refuses to endorse the PvP for this invoice, so it fails before finality.
+  const refusedFor = new Set(SCENARIOS.filter((s) => s.faults.tokenizedFailsBeforeFinality).map((s) => invoiceHash(s.invoice)));
+  const ledger = new InMemoryLedger({
+    clock,
+    refuseEndorsement: (fn, args, read) => {
+      if (fn !== 'PvPSettlement:execute') return undefined;
+      const rec = read(`PVP~${String(args[0])}`);
+      return rec && refusedFor.has((JSON.parse(rec) as { invoiceHash: string }).invoiceHash) ? 'FXProviderMSP' : undefined;
+    },
+  });
+  const client = new LedgerClient(ledger);
+  await seedLedger(ledger, LEDGER_SEED);
+
+  // Scenario f: the original invoice is already in the shared registry under its own workflow.
+  for (const s of SCENARIOS) {
+    const orig = s.faults.duplicateOf ? getScenario(s.faults.duplicateOf) : undefined;
+    if (orig) await client.registerInvoice(invoiceHash(orig.invoice), workflowIdFor(scenarioInvoiceId(orig)));
+  }
+
+  return {
+    clock,
+    ledger,
+    client,
+    async contextFor(invoiceId, invoice, now) {
+      const { attested, ...network } = await client.view(invoice, now);
+      return {
+        invoiceId,
+        invoice,
+        now,
+        market: SEED_MARKET,
+        compliance: evaluateCompliance(invoice, { ...SEED_REF_DATA, tokenizedAttestations: attested }, now.toISOString().slice(0, 10)),
+        tokenNetwork: network,
+      };
+    },
+    adaptersFor(s) {
+      const extra = s?.faults.correspondentExtraDeduction;
+      return [
+        createCorrespondentAdapter({
+          faults: extra ? { extraDeduction: () => money(extra.currency, BigInt(extra.minor)) } : undefined,
+        }),
+        createTokenizedAdapter({ ledger: client, invoiceHash: (ctx) => invoiceHash(ctx.invoice) }),
+      ];
+    },
+  };
 }
 
 export interface ScenarioRun {
@@ -87,8 +131,9 @@ export interface ScenarioRun {
 }
 
 /** Fixed-clock runner: same scenario and profile, same decision, every time. */
-export async function runScenario(s: Scenario, profile: Profile, now?: Date): Promise<ScenarioRun> {
-  const ctx = buildContext(s, now);
-  const candidates = await quoteAll(adaptersFor(s), ctx);
+export async function runScenario(s: Scenario, profile: Profile, now?: Date, env?: DemoEnv): Promise<ScenarioRun> {
+  const e = env ?? (await createDemoEnv(s.clock));
+  const ctx = await e.contextFor(scenarioInvoiceId(s), s.invoice, now ?? new Date(s.clock));
+  const candidates = await quoteAll(e.adaptersFor(s), ctx);
   return { ctx, candidates, decision: optimize(candidates, profile, ctx.now) };
 }

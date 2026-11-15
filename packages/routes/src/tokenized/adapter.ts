@@ -17,7 +17,7 @@ import {
   type Quote,
   type Result,
 } from '@corridor/core';
-import type { Eligibility, RouteAdapter, RouteContext, SettlementResult } from '../adapter';
+import type { Eligibility, PayoutResult, RouteAdapter, RouteContext, SettlementResult } from '../adapter';
 import { IN } from '../calendars';
 import { deterministicId } from '../ids';
 
@@ -49,10 +49,17 @@ export interface PvpPort {
     invoiceHash: string;
     payerBank: string;
     payeeBank: string;
+    /** Raw ids; the ledger client turns them into pseudonymous holder ids. */
+    buyerId: string;
+    exporterId: string;
     tsgdMinor: bigint;
     tinrMinor: bigint;
     rate: string;
+    /** The settlement cannot execute after the quote expires. */
+    expiresAt: string;
   }): Promise<Result<{ txId: string; finalAt: string }, 'FAILED_BEFORE_FINALITY' | 'LEDGER_UNAVAILABLE'>>;
+  /** ADBankIN redeems the exporter's tINR (burn) when it credits their INR account. */
+  redeem(exporterId: string, tinrMinor: bigint): Promise<Result<unknown>>;
 }
 
 export interface TokenizedOptions {
@@ -186,9 +193,12 @@ export function createTokenizedAdapter(opts: TokenizedOptions = {}): RouteAdapte
         invoiceHash: opts.invoiceHash?.(ctx) ?? ctx.invoiceId,
         payerBank: ctx.invoice.buyer.bankBic,
         payeeBank: ctx.invoice.exporter.bankBic,
+        buyerId: ctx.invoice.buyer.id,
+        exporterId: ctx.invoice.exporter.iec,
         tsgdMinor: convertible.minor,
         tinrMinor: quote.netInr.minor,
         rate: quote.appliedRate,
+        expiresAt: quote.expiresAt,
       });
       if (!r.ok) return r;
       return {
@@ -196,12 +206,22 @@ export function createTokenizedAdapter(opts: TokenizedOptions = {}): RouteAdapte
         value: {
           routeId: 'tokenized',
           quoteId: quote.quoteId,
-          settledAt: quote.etaAt,
+          // Modelled finality (endorse, order, commit), as shown on the quote.
+          settledAt: addMinutes(ctx.now, cfg.pvpFinalityMinutes).toISOString(),
+          ledgerTxId: r.value.txId,
+          payoutAt: quote.etaAt,
           receivedInr: quote.netInr,
           deductions: [],
           reference: r.value.txId,
         },
       };
+    },
+
+    async payout(settlement, ctx): Promise<PayoutResult> {
+      if (!opts.ledger) return { ok: false, code: 'LEDGER_UNAVAILABLE', message: 'No ledger configured for the tokenized route' };
+      const r = await opts.ledger.redeem(ctx.invoice.exporter.iec, settlement.receivedInr.minor);
+      if (!r.ok) return { ok: false, code: 'PAYOUT_FAILED', message: r.message };
+      return { ok: true, value: { paidAt: settlement.payoutAt, credit: settlement.receivedInr, reference: ctx.invoice.invoiceNumber } };
     },
   };
 }
