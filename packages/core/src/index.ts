@@ -5,3 +5,5 @@ export * from './invoice';
 export * from './quote';
 export * from './compliance';
 export * from './optimizer';
+export * from './audit';
+export * from './reconciliation';
