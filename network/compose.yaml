@@ -1,0 +1,289 @@
+# Local 4-org CorridorOS network on DRUNIX images. Started by `pnpm network:up` (network/network.mjs).
+#
+# Topology: one Raft orderer, and per organisation one DRUNIX peer plus its own KeyDB. The DRUNIX peer always
+# connects to KeyDB (it holds the peer's distributed lock). DRUNIX's KeyDB *transient store* is switched off:
+# with a single all-in-one peer per org it failed to persist private data ("failed get min height"), so private
+# data waits in the peer's local transient store, as in standard Fabric. State is LevelDB. The Lite Peer /
+# Committing Peer split, the vscc service and YugabyteDB stay off: with four orgs they need ~20 containers,
+# more than a laptop's Docker has. See docs/ARCHITECTURE.md section 7.
+#
+# The npcioss images are published for amd64 only; on Apple silicon they run under Rosetta.
+# The chaincode runs as a service (corridor-cc), natively, and every peer dials it.
+
+name: corridor-network
+
+networks:
+  corridor:
+    name: corridor_net
+
+volumes:
+  orderer: {}
+  peer0.adbankin: {}
+  peer0.buyerbanksg: {}
+  peer0.fxprovider: {}
+  peer0.auditor: {}
+
+x-peer: &peer
+  image: npcioss/drunix-peer:1.0.0
+  platform: linux/amd64
+  command: peer node start
+  restart: unless-stopped
+  networks: [corridor]
+
+x-keydb: &keydb
+  # As in drunix-network's compose; multi-arch, runs natively.
+  image: eqalpha/keydb:latest
+  command: ["keydb-server", "/etc/keydb/keydb.conf"]
+  restart: unless-stopped
+  networks: [corridor]
+
+services:
+  orderer:
+    container_name: orderer.orderer.corridor
+    hostname: orderer.orderer.corridor
+    image: npcioss/drunix-orderer:1.0.0
+    platform: linux/amd64
+    command: orderer
+    restart: unless-stopped
+    environment:
+      - FABRIC_LOGGING_SPEC=INFO
+      - ORDERER_GENERAL_LISTENADDRESS=0.0.0.0
+      - ORDERER_GENERAL_LISTENPORT=7050
+      - ORDERER_GENERAL_LOCALMSPID=OrdererMSP
+      - ORDERER_GENERAL_LOCALMSPDIR=/var/hyperledger/orderer/msp
+      - ORDERER_GENERAL_TLS_ENABLED=true
+      - ORDERER_GENERAL_TLS_PRIVATEKEY=/var/hyperledger/orderer/tls/server.key
+      - ORDERER_GENERAL_TLS_CERTIFICATE=/var/hyperledger/orderer/tls/server.crt
+      - ORDERER_GENERAL_TLS_ROOTCAS=[/var/hyperledger/orderer/tls/ca.crt]
+      - ORDERER_GENERAL_CLUSTER_CLIENTCERTIFICATE=/var/hyperledger/orderer/tls/server.crt
+      - ORDERER_GENERAL_CLUSTER_CLIENTPRIVATEKEY=/var/hyperledger/orderer/tls/server.key
+      - ORDERER_GENERAL_CLUSTER_ROOTCAS=[/var/hyperledger/orderer/tls/ca.crt]
+      - ORDERER_GENERAL_BOOTSTRAPMETHOD=none
+      - ORDERER_GENERAL_MVCCENABLED=false
+      # DRUNIX orderer: key-value store for its sparse-block (per-org chain) index.
+      - ORDERER_FILELEDGER_LOCATION=/var/hyperledger/production/orderer/blocks
+      - ORDERER_FILELEDGER_KVSTORE=/var/hyperledger/production/orderer/kvstore
+      # Required by the DRUNIX orderer: with the defaults (0) joining a channel panics.
+      - ORDERER_FILELEDGER_KVSTORECACHESIZE=2147483
+      - ORDERER_FILELEDGER_ORGBLOCKCACHESIZE=107374
+      - ORDERER_CHANNELPARTICIPATION_ENABLED=true
+      - ORDERER_ADMIN_TLS_ENABLED=true
+      - ORDERER_ADMIN_TLS_CERTIFICATE=/var/hyperledger/orderer/tls/server.crt
+      - ORDERER_ADMIN_TLS_PRIVATEKEY=/var/hyperledger/orderer/tls/server.key
+      - ORDERER_ADMIN_TLS_ROOTCAS=[/var/hyperledger/orderer/tls/ca.crt]
+      - ORDERER_ADMIN_TLS_CLIENTROOTCAS=[/var/hyperledger/orderer/tls/ca.crt]
+      - ORDERER_ADMIN_LISTENADDRESS=0.0.0.0:7053
+    volumes:
+      - ./organizations/ordererOrganizations/orderer.corridor/orderers/orderer.orderer.corridor/msp:/var/hyperledger/orderer/msp:ro
+      - ./organizations/ordererOrganizations/orderer.corridor/orderers/orderer.orderer.corridor/tls:/var/hyperledger/orderer/tls:ro
+      - orderer:/var/hyperledger/production/orderer
+    ports: ["7050:7050", "7053:7053"]
+    networks: [corridor]
+
+  keydb.adbankin:
+    <<: *keydb
+    container_name: keydb.adbankin.corridor
+    hostname: keydb.adbankin.corridor
+
+  peer0.adbankin:
+    <<: *peer
+    container_name: peer0.adbankin.corridor
+    hostname: peer0.adbankin.corridor
+    environment:
+      - FABRIC_LOGGING_SPEC=INFO
+      - CORE_PEER_ID=peer0.adbankin.corridor
+      - CORE_PEER_LOCALMSPID=ADBankINMSP
+      - CORE_PEER_MSPCONFIGPATH=/etc/hyperledger/crypto/msp
+      - CORE_PEER_ADDRESS=peer0.adbankin.corridor:7051
+      - CORE_PEER_LISTENADDRESS=0.0.0.0:7051
+      - CORE_PEER_CHAINCODEADDRESS=peer0.adbankin.corridor:7052
+      - CORE_PEER_CHAINCODELISTENADDRESS=0.0.0.0:7052
+      - CORE_PEER_GOSSIP_BOOTSTRAP=peer0.adbankin.corridor:7051
+      - CORE_PEER_GOSSIP_EXTERNALENDPOINT=peer0.adbankin.corridor:7051
+      - CORE_PEER_TLS_ENABLED=true
+      - CORE_PEER_TLS_CERT_FILE=/etc/hyperledger/crypto/tls/server.crt
+      - CORE_PEER_TLS_KEY_FILE=/etc/hyperledger/crypto/tls/server.key
+      - CORE_PEER_TLS_ROOTCERT_FILE=/etc/hyperledger/crypto/tls/ca.crt
+      - CORE_LEDGER_STATE_STATEDATABASE=goleveldb
+      - CORE_CHAINCODE_EXECUTETIMEOUT=60s
+      # DRUNIX refuses chaincode installs on a non-lite peer unless this is set. Ours endorse and commit.
+      - CORE_PEER_INSTALLCCALLOWED=true
+      # KeyDB, one per org: used for the DRUNIX peer's distributed lock. KV transient store off (see top).
+      - CORE_PEER_KVSTORE_ENABLED=false
+      - CORE_PEER_KVSTORE_ADDRESS=keydb.adbankin.corridor:6379
+      - CORE_PEER_KVSTORE_REPLICAADDRESS=keydb.adbankin.corridor:6379
+      - CORE_PEER_KVSTORE_PASSWORD=
+      - CORE_PEER_KVSTORE_DB=0
+      - CORE_PEER_KVSTORE_POOLFIFO=true
+      - CORE_PEER_KVSTORE_POOLSIZE=10
+      - CORE_PEER_KVSTORE_MINIDLECONNS=2
+      - CORE_PEER_KVSTORE_MAXACTIVECONNS=10
+      - CORE_PEER_KVSTORE_CONNMAXIDLETIME=10m
+    depends_on: [keydb.adbankin]
+    volumes:
+      - ./organizations/peerOrganizations/adbankin.corridor/peers/peer0.adbankin.corridor:/etc/hyperledger/crypto:ro
+      - ./builders/ccaas:/opt/hyperledger/ccaas_builder:ro
+      - peer0.adbankin:/var/hyperledger/production
+    ports: ["7051:7051"]
+
+  keydb.buyerbanksg:
+    <<: *keydb
+    container_name: keydb.buyerbanksg.corridor
+    hostname: keydb.buyerbanksg.corridor
+
+  peer0.buyerbanksg:
+    <<: *peer
+    container_name: peer0.buyerbanksg.corridor
+    hostname: peer0.buyerbanksg.corridor
+    environment:
+      - FABRIC_LOGGING_SPEC=INFO
+      - CORE_PEER_ID=peer0.buyerbanksg.corridor
+      - CORE_PEER_LOCALMSPID=BuyerBankSGMSP
+      - CORE_PEER_MSPCONFIGPATH=/etc/hyperledger/crypto/msp
+      - CORE_PEER_ADDRESS=peer0.buyerbanksg.corridor:8051
+      - CORE_PEER_LISTENADDRESS=0.0.0.0:8051
+      - CORE_PEER_CHAINCODEADDRESS=peer0.buyerbanksg.corridor:8052
+      - CORE_PEER_CHAINCODELISTENADDRESS=0.0.0.0:8052
+      - CORE_PEER_GOSSIP_BOOTSTRAP=peer0.buyerbanksg.corridor:8051
+      - CORE_PEER_GOSSIP_EXTERNALENDPOINT=peer0.buyerbanksg.corridor:8051
+      - CORE_PEER_TLS_ENABLED=true
+      - CORE_PEER_TLS_CERT_FILE=/etc/hyperledger/crypto/tls/server.crt
+      - CORE_PEER_TLS_KEY_FILE=/etc/hyperledger/crypto/tls/server.key
+      - CORE_PEER_TLS_ROOTCERT_FILE=/etc/hyperledger/crypto/tls/ca.crt
+      - CORE_LEDGER_STATE_STATEDATABASE=goleveldb
+      - CORE_CHAINCODE_EXECUTETIMEOUT=60s
+      # DRUNIX refuses chaincode installs on a non-lite peer unless this is set. Ours endorse and commit.
+      - CORE_PEER_INSTALLCCALLOWED=true
+      # KeyDB, one per org: used for the DRUNIX peer's distributed lock. KV transient store off (see top).
+      - CORE_PEER_KVSTORE_ENABLED=false
+      - CORE_PEER_KVSTORE_ADDRESS=keydb.buyerbanksg.corridor:6379
+      - CORE_PEER_KVSTORE_REPLICAADDRESS=keydb.buyerbanksg.corridor:6379
+      - CORE_PEER_KVSTORE_PASSWORD=
+      - CORE_PEER_KVSTORE_DB=0
+      - CORE_PEER_KVSTORE_POOLFIFO=true
+      - CORE_PEER_KVSTORE_POOLSIZE=10
+      - CORE_PEER_KVSTORE_MINIDLECONNS=2
+      - CORE_PEER_KVSTORE_MAXACTIVECONNS=10
+      - CORE_PEER_KVSTORE_CONNMAXIDLETIME=10m
+    depends_on: [keydb.buyerbanksg]
+    volumes:
+      - ./organizations/peerOrganizations/buyerbanksg.corridor/peers/peer0.buyerbanksg.corridor:/etc/hyperledger/crypto:ro
+      - ./builders/ccaas:/opt/hyperledger/ccaas_builder:ro
+      - peer0.buyerbanksg:/var/hyperledger/production
+    ports: ["8051:8051"]
+
+  keydb.fxprovider:
+    <<: *keydb
+    container_name: keydb.fxprovider.corridor
+    hostname: keydb.fxprovider.corridor
+
+  peer0.fxprovider:
+    <<: *peer
+    container_name: peer0.fxprovider.corridor
+    hostname: peer0.fxprovider.corridor
+    environment:
+      - FABRIC_LOGGING_SPEC=INFO
+      - CORE_PEER_ID=peer0.fxprovider.corridor
+      - CORE_PEER_LOCALMSPID=FXProviderMSP
+      - CORE_PEER_MSPCONFIGPATH=/etc/hyperledger/crypto/msp
+      - CORE_PEER_ADDRESS=peer0.fxprovider.corridor:9051
+      - CORE_PEER_LISTENADDRESS=0.0.0.0:9051
+      - CORE_PEER_CHAINCODEADDRESS=peer0.fxprovider.corridor:9052
+      - CORE_PEER_CHAINCODELISTENADDRESS=0.0.0.0:9052
+      - CORE_PEER_GOSSIP_BOOTSTRAP=peer0.fxprovider.corridor:9051
+      - CORE_PEER_GOSSIP_EXTERNALENDPOINT=peer0.fxprovider.corridor:9051
+      - CORE_PEER_TLS_ENABLED=true
+      - CORE_PEER_TLS_CERT_FILE=/etc/hyperledger/crypto/tls/server.crt
+      - CORE_PEER_TLS_KEY_FILE=/etc/hyperledger/crypto/tls/server.key
+      - CORE_PEER_TLS_ROOTCERT_FILE=/etc/hyperledger/crypto/tls/ca.crt
+      - CORE_LEDGER_STATE_STATEDATABASE=goleveldb
+      - CORE_CHAINCODE_EXECUTETIMEOUT=60s
+      # DRUNIX refuses chaincode installs on a non-lite peer unless this is set. Ours endorse and commit.
+      - CORE_PEER_INSTALLCCALLOWED=true
+      # KeyDB, one per org: used for the DRUNIX peer's distributed lock. KV transient store off (see top).
+      - CORE_PEER_KVSTORE_ENABLED=false
+      - CORE_PEER_KVSTORE_ADDRESS=keydb.fxprovider.corridor:6379
+      - CORE_PEER_KVSTORE_REPLICAADDRESS=keydb.fxprovider.corridor:6379
+      - CORE_PEER_KVSTORE_PASSWORD=
+      - CORE_PEER_KVSTORE_DB=0
+      - CORE_PEER_KVSTORE_POOLFIFO=true
+      - CORE_PEER_KVSTORE_POOLSIZE=10
+      - CORE_PEER_KVSTORE_MINIDLECONNS=2
+      - CORE_PEER_KVSTORE_MAXACTIVECONNS=10
+      - CORE_PEER_KVSTORE_CONNMAXIDLETIME=10m
+    depends_on: [keydb.fxprovider]
+    volumes:
+      - ./organizations/peerOrganizations/fxprovider.corridor/peers/peer0.fxprovider.corridor:/etc/hyperledger/crypto:ro
+      - ./builders/ccaas:/opt/hyperledger/ccaas_builder:ro
+      - peer0.fxprovider:/var/hyperledger/production
+    ports: ["9051:9051"]
+
+  keydb.auditor:
+    <<: *keydb
+    container_name: keydb.auditor.corridor
+    hostname: keydb.auditor.corridor
+
+  peer0.auditor:
+    <<: *peer
+    container_name: peer0.auditor.corridor
+    hostname: peer0.auditor.corridor
+    environment:
+      - FABRIC_LOGGING_SPEC=INFO
+      - CORE_PEER_ID=peer0.auditor.corridor
+      - CORE_PEER_LOCALMSPID=AuditorMSP
+      - CORE_PEER_MSPCONFIGPATH=/etc/hyperledger/crypto/msp
+      - CORE_PEER_ADDRESS=peer0.auditor.corridor:10051
+      - CORE_PEER_LISTENADDRESS=0.0.0.0:10051
+      - CORE_PEER_CHAINCODEADDRESS=peer0.auditor.corridor:10052
+      - CORE_PEER_CHAINCODELISTENADDRESS=0.0.0.0:10052
+      - CORE_PEER_GOSSIP_BOOTSTRAP=peer0.auditor.corridor:10051
+      - CORE_PEER_GOSSIP_EXTERNALENDPOINT=peer0.auditor.corridor:10051
+      - CORE_PEER_TLS_ENABLED=true
+      - CORE_PEER_TLS_CERT_FILE=/etc/hyperledger/crypto/tls/server.crt
+      - CORE_PEER_TLS_KEY_FILE=/etc/hyperledger/crypto/tls/server.key
+      - CORE_PEER_TLS_ROOTCERT_FILE=/etc/hyperledger/crypto/tls/ca.crt
+      - CORE_LEDGER_STATE_STATEDATABASE=goleveldb
+      - CORE_CHAINCODE_EXECUTETIMEOUT=60s
+      # DRUNIX refuses chaincode installs on a non-lite peer unless this is set. Ours endorse and commit.
+      - CORE_PEER_INSTALLCCALLOWED=true
+      # KeyDB, one per org: used for the DRUNIX peer's distributed lock. KV transient store off (see top).
+      - CORE_PEER_KVSTORE_ENABLED=false
+      - CORE_PEER_KVSTORE_ADDRESS=keydb.auditor.corridor:6379
+      - CORE_PEER_KVSTORE_REPLICAADDRESS=keydb.auditor.corridor:6379
+      - CORE_PEER_KVSTORE_PASSWORD=
+      - CORE_PEER_KVSTORE_DB=0
+      - CORE_PEER_KVSTORE_POOLFIFO=true
+      - CORE_PEER_KVSTORE_POOLSIZE=10
+      - CORE_PEER_KVSTORE_MINIDLECONNS=2
+      - CORE_PEER_KVSTORE_MAXACTIVECONNS=10
+      - CORE_PEER_KVSTORE_CONNMAXIDLETIME=10m
+    depends_on: [keydb.auditor]
+    volumes:
+      - ./organizations/peerOrganizations/auditor.corridor/peers/peer0.auditor.corridor:/etc/hyperledger/crypto:ro
+      - ./builders/ccaas:/opt/hyperledger/ccaas_builder:ro
+      - peer0.auditor:/var/hyperledger/production
+    ports: ["10051:10051"]
+
+  # The corridor chaincode as a service. CHAINCODE_ID is the installed package id (set by network.mjs).
+  corridor-cc:
+    container_name: corridor-cc
+    hostname: corridor-cc
+    build: ../chaincode/corridor
+    image: corridor-chaincode:local
+    restart: unless-stopped
+    environment:
+      - CHAINCODE_ID=${CHAINCODE_ID:-unset}
+      - CHAINCODE_SERVER_ADDRESS=0.0.0.0:9999
+    networks: [corridor]
+
+  # Fabric CLI tools (cryptogen, configtxgen, osnadmin, peer). Used by network.mjs, never left running.
+  tools:
+    image: hyperledger/fabric-tools:2.5
+    profiles: [tools]
+    working_dir: /network
+    environment:
+      - FABRIC_LOGGING_SPEC=WARNING
+    volumes:
+      - ./:/network
+      - ../chaincode/corridor/collections_config.json:/chaincode/collections_config.json:ro
+    networks: [corridor]

@@ -1,0 +1,35 @@
+# Crypto material for the four CorridorOS organisations and the ordering org.
+# Generated into network/organizations/ by scripts/up.sh (gitignored). Synthetic, local-only identities.
+OrdererOrgs:
+  - Name: Orderer
+    Domain: orderer.corridor
+    EnableNodeOUs: true
+    Specs:
+      - Hostname: orderer
+        SANS: [localhost, 127.0.0.1]
+
+PeerOrgs:
+  # Exporter's AD bank. Issues tINR. Proposes and executes PvP.
+  - Name: ADBankIN
+    Domain: adbankin.corridor
+    EnableNodeOUs: true
+    Template: { Count: 1, SANS: [localhost, 127.0.0.1] }
+    Users: { Count: 1 }
+  # Buyer's bank. Issues tSGD.
+  - Name: BuyerBankSG
+    Domain: buyerbanksg.corridor
+    EnableNodeOUs: true
+    Template: { Count: 1, SANS: [localhost, 127.0.0.1] }
+    Users: { Count: 1 }
+  # FX liquidity provider. Endorses every PvP.
+  - Name: FXProvider
+    Domain: fxprovider.corridor
+    EnableNodeOUs: true
+    Template: { Count: 1, SANS: [localhost, 127.0.0.1] }
+    Users: { Count: 1 }
+  # Read-only regulator/auditor observer. Never endorses business transactions.
+  - Name: Auditor
+    Domain: auditor.corridor
+    EnableNodeOUs: true
+    Template: { Count: 1, SANS: [localhost, 127.0.0.1] }
+    Users: { Count: 1 }

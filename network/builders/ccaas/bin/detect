@@ -1,0 +1,6 @@
+#!/bin/sh
+# Chaincode-as-a-service external builder (detect). The npcioss/drunix-peer image's core.yaml expects a
+# builder at /opt/hyperledger/ccaas_builder but does not ship one; this is a minimal POSIX sh version of
+# Fabric's ccaas_builder. Accept packages whose metadata.json says "type": "ccaas".
+# Args: CHAINCODE_SOURCE_DIR CHAINCODE_METADATA_DIR
+grep -Eq '"type"[[:space:]]*:[[:space:]]*"ccaas"' "$2/metadata.json"

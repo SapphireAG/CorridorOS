@@ -1,0 +1,126 @@
+# Channel configuration for the corridor channel: four peer orgs and one Raft orderer.
+# Same structure as drunix-network/test-network/configtx/configtx.yaml, extended to our four MSPs.
+---
+Organizations:
+  - &OrdererOrg
+    Name: OrdererOrg
+    ID: OrdererMSP
+    MSPDir: organizations/ordererOrganizations/orderer.corridor/msp
+    Policies:
+      Readers: { Type: Signature, Rule: "OR('OrdererMSP.member')" }
+      Writers: { Type: Signature, Rule: "OR('OrdererMSP.member')" }
+      Admins: { Type: Signature, Rule: "OR('OrdererMSP.admin')" }
+    OrdererEndpoints:
+      - orderer.orderer.corridor:7050
+  - &ADBankIN
+    Name: ADBankINMSP
+    ID: ADBankINMSP
+    MSPDir: organizations/peerOrganizations/adbankin.corridor/msp
+    Policies:
+      Readers: { Type: Signature, Rule: "OR('ADBankINMSP.admin', 'ADBankINMSP.peer', 'ADBankINMSP.client')" }
+      Writers: { Type: Signature, Rule: "OR('ADBankINMSP.admin', 'ADBankINMSP.client')" }
+      Admins: { Type: Signature, Rule: "OR('ADBankINMSP.admin')" }
+      Endorsement: { Type: Signature, Rule: "OR('ADBankINMSP.peer')" }
+    AnchorPeers:
+      - Host: peer0.adbankin.corridor
+        Port: 7051
+  - &BuyerBankSG
+    Name: BuyerBankSGMSP
+    ID: BuyerBankSGMSP
+    MSPDir: organizations/peerOrganizations/buyerbanksg.corridor/msp
+    Policies:
+      Readers: { Type: Signature, Rule: "OR('BuyerBankSGMSP.admin', 'BuyerBankSGMSP.peer', 'BuyerBankSGMSP.client')" }
+      Writers: { Type: Signature, Rule: "OR('BuyerBankSGMSP.admin', 'BuyerBankSGMSP.client')" }
+      Admins: { Type: Signature, Rule: "OR('BuyerBankSGMSP.admin')" }
+      Endorsement: { Type: Signature, Rule: "OR('BuyerBankSGMSP.peer')" }
+    AnchorPeers:
+      - Host: peer0.buyerbanksg.corridor
+        Port: 8051
+  - &FXProvider
+    Name: FXProviderMSP
+    ID: FXProviderMSP
+    MSPDir: organizations/peerOrganizations/fxprovider.corridor/msp
+    Policies:
+      Readers: { Type: Signature, Rule: "OR('FXProviderMSP.admin', 'FXProviderMSP.peer', 'FXProviderMSP.client')" }
+      Writers: { Type: Signature, Rule: "OR('FXProviderMSP.admin', 'FXProviderMSP.client')" }
+      Admins: { Type: Signature, Rule: "OR('FXProviderMSP.admin')" }
+      Endorsement: { Type: Signature, Rule: "OR('FXProviderMSP.peer')" }
+    AnchorPeers:
+      - Host: peer0.fxprovider.corridor
+        Port: 9051
+  - &Auditor
+    Name: AuditorMSP
+    ID: AuditorMSP
+    MSPDir: organizations/peerOrganizations/auditor.corridor/msp
+    Policies:
+      Readers: { Type: Signature, Rule: "OR('AuditorMSP.admin', 'AuditorMSP.peer', 'AuditorMSP.client')" }
+      Writers: { Type: Signature, Rule: "OR('AuditorMSP.admin', 'AuditorMSP.client')" }
+      Admins: { Type: Signature, Rule: "OR('AuditorMSP.admin')" }
+      Endorsement: { Type: Signature, Rule: "OR('AuditorMSP.peer')" }
+    AnchorPeers:
+      - Host: peer0.auditor.corridor
+        Port: 10051
+
+Capabilities:
+  Channel: &ChannelCapabilities { V2_0: true }
+  Orderer: &OrdererCapabilities { V2_0: true }
+  Application: &ApplicationCapabilities { V2_5: true }
+
+Application: &ApplicationDefaults
+  Organizations:
+  Policies:
+    Readers: { Type: ImplicitMeta, Rule: "ANY Readers" }
+    Writers: { Type: ImplicitMeta, Rule: "ANY Writers" }
+    Admins: { Type: ImplicitMeta, Rule: "MAJORITY Admins" }
+    LifecycleEndorsement: { Type: ImplicitMeta, Rule: "MAJORITY Endorsement" }
+    Endorsement: { Type: ImplicitMeta, Rule: "MAJORITY Endorsement" }
+  Capabilities:
+    <<: *ApplicationCapabilities
+
+Orderer: &OrdererDefaults
+  Addresses:
+    - orderer.orderer.corridor:7050
+  # Short batch timeout: the demo submits transactions one after another.
+  BatchTimeout: 250ms
+  BatchSize:
+    MaxMessageCount: 10
+    AbsoluteMaxBytes: 99 MB
+    PreferredMaxBytes: 512 KB
+  Organizations:
+  Policies:
+    Readers: { Type: ImplicitMeta, Rule: "ANY Readers" }
+    Writers: { Type: ImplicitMeta, Rule: "ANY Writers" }
+    Admins: { Type: ImplicitMeta, Rule: "MAJORITY Admins" }
+    BlockValidation: { Type: ImplicitMeta, Rule: "ANY Writers" }
+
+Channel: &ChannelDefaults
+  Policies:
+    Readers: { Type: ImplicitMeta, Rule: "ANY Readers" }
+    Writers: { Type: ImplicitMeta, Rule: "ANY Writers" }
+    Admins: { Type: ImplicitMeta, Rule: "MAJORITY Admins" }
+  Capabilities:
+    <<: *ChannelCapabilities
+
+Profiles:
+  CorridorChannel:
+    <<: *ChannelDefaults
+    Orderer:
+      <<: *OrdererDefaults
+      OrdererType: etcdraft
+      EtcdRaft:
+        Consenters:
+          - Host: orderer.orderer.corridor
+            Port: 7050
+            ClientTLSCert: organizations/ordererOrganizations/orderer.corridor/orderers/orderer.orderer.corridor/tls/server.crt
+            ServerTLSCert: organizations/ordererOrganizations/orderer.corridor/orderers/orderer.orderer.corridor/tls/server.crt
+      Organizations:
+        - *OrdererOrg
+      Capabilities: *OrdererCapabilities
+    Application:
+      <<: *ApplicationDefaults
+      Organizations:
+        - *ADBankIN
+        - *BuyerBankSG
+        - *FXProvider
+        - *Auditor
+      Capabilities: *ApplicationCapabilities
