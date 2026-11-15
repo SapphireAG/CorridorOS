@@ -11,7 +11,7 @@ export type Wire<T> = T extends bigint
 
 export type MoneyWire = { currency: 'INR' | 'SGD' | 'USD'; minor: string };
 
-export type InvoiceStatus = 'QUOTED' | 'COMPLIANCE_FAILED';
+export type InvoiceStatus = string;
 
 export interface InvoiceSummary {
   id: string;
@@ -23,6 +23,8 @@ export interface InvoiceSummary {
   amount: MoneyWire;
   asOf: string;
   status: InvoiceStatus;
+  workflowId: string;
+  workflowStarted: boolean;
 }
 
 export interface InvoiceDetail extends InvoiceSummary {
@@ -50,3 +52,45 @@ export interface ScenarioSummary {
 }
 
 export type { Profile };
+
+/** One hash-chained workflow event as the API sends it (bigints as strings). */
+export interface WorkflowEvent {
+  workflowId: string;
+  seq: number;
+  type: string;
+  at: string;
+  actor: string;
+  payload: Record<string, unknown>;
+  prevHash: string;
+  hash: string;
+}
+
+export interface WorkflowResponse {
+  workflowId: string;
+  state: string | null;
+  running: boolean;
+  events: WorkflowEvent[];
+}
+
+export interface AuditResponse {
+  workflowId: string;
+  events: WorkflowEvent[];
+  anchor: { workflowId: string; seq: number; headHash: string; signerMsp: string; anchoredAt: string; txId: string } | null;
+}
+
+export interface BankOverview {
+  asOf: string;
+  complianceQueue: Array<{
+    invoiceId: string;
+    invoiceNumber: string;
+    exporter: string;
+    buyer: string;
+    passed: boolean;
+    failed: Array<{ label: string; scope: string; detail: string }>;
+    onChain: { exporterAttested: boolean; buyerAttested: boolean; exporterAllowListed: boolean; buyerAllowListed: boolean };
+  }>;
+  inFlight: Array<{ invoiceId: string; invoiceNumber: string; state: string; since: string }>;
+  liquidity: { network: string; pvpLimit: MoneyWire; fxProviderTinr: MoneyWire; fxProviderTsgd: MoneyWire; members: string[] };
+  exceptions: Array<{ invoiceId: string; invoiceNumber: string; kind: string; label: string; at: string; detail: string }>;
+  ledger: Array<{ txId: string; blockNumber: number; fn: string; submitter: string; endorsedBy: string[]; committedAt: string }>;
+}

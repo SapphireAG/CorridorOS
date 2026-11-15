@@ -55,11 +55,21 @@ export async function buildApp(opts: AppOptions) {
   const workflowState = async (si: StoredInvoice): Promise<WorkflowState | null> =>
     ((await events.list(workflowIdFor(si.id))).at(-1)?.type as WorkflowState | undefined) ?? null;
 
-  /** The status chip: the workflow's state once confirmed, otherwise what compliance says. */
-  const statusOf = (c: ComplianceResult, wf: WorkflowState | null) => wf ?? (c.passed ? 'QUOTED' : 'COMPLIANCE_FAILED');
+  /** The status chip: how the workflow ended (or where it is), otherwise what compliance says. */
+  const statusOf = async (si: StoredInvoice, c: ComplianceResult): Promise<string> => {
+    const log = await events.list(workflowIdFor(si.id));
+    const last = log.at(-1)?.type;
+    if (!last) return c.passed ? 'QUOTED' : 'COMPLIANCE_FAILED';
+    if (last !== 'AUDITED') return last;
+    const outcome = log.find((e) => ['DUPLICATE_REJECTED', 'COMPLIANCE_FAILED', 'SETTLEMENT_FAILED'].includes(e.type));
+    if (outcome) return outcome.type;
+    const rec = log.find((e) => e.type === 'RECONCILED')?.payload as { status?: string } | undefined;
+    return rec?.status === 'short_payment' ? 'SHORT_PAYMENT' : 'AUDITED';
+  };
 
   const summary = async (si: StoredInvoice) => {
     const [ctx, wf] = await Promise.all([contextFor(si), workflowState(si)]);
+    const status = await statusOf(si, ctx.compliance);
     return {
       id: si.id,
       workflowId: workflowIdFor(si.id),
@@ -70,7 +80,7 @@ export async function buildApp(opts: AppOptions) {
       buyer: si.invoice.buyer.name,
       amount: { currency: si.invoice.currency, minor: si.invoice.amountMinor },
       asOf: si.asOf,
-      status: statusOf(ctx.compliance, wf),
+      status,
       workflowStarted: wf !== null,
     };
   };
@@ -201,7 +211,7 @@ export async function buildApp(opts: AppOptions) {
     for (const e of await events.list(wf)) send(e);
   });
 
-  app.get<{ Params: { id: string } }>('/api/invoices/:id/realisation-record', async (req, reply) => {
+  app.get<{ Params: { id: string }; Querystring: { download?: string } }>('/api/invoices/:id/realisation-record', async (req, reply) => {
     const si = store.get(req.params.id);
     if (!si) return reply.code(404).send(notFound(req.params.id));
     const wf = workflowIdFor(si.id);
@@ -212,6 +222,9 @@ export async function buildApp(opts: AppOptions) {
     if (!rec || !paid) return reply.code(409).send({ ok: false, code: 'NOT_REALISED', message: 'No INR has been credited for this invoice yet' });
     const r = rec.payload as { received: unknown; status: string; difference: unknown; routeId: string };
     const p = paid.payload as { reference: string; paidAt: string; account: string };
+    if (req.query.download) {
+      reply.header('content-disposition', `attachment; filename="realisation-record-${si.invoice.invoiceNumber.replace(/[^A-Za-z0-9-]/g, '_')}.json"`);
+    }
     return {
       label: 'SIMULATED e-BRC / FIRA-style realisation record. Not issued by a bank or DGFT. Prototype on synthetic data.',
       invoiceNumber: si.invoice.invoiceNumber,
@@ -254,6 +267,71 @@ export async function buildApp(opts: AppOptions) {
   });
 
   app.get('/api/ledger/transactions', async () => (await env.client.committed()).slice().reverse());
+
+  /** Bank operations desk: compliance queue, in-flight settlements, liquidity and limits, exceptions. */
+  app.get('/api/bank/overview', async () => {
+    const now = env.clock.now();
+    const rows = await Promise.all(
+      store.list().map(async (si) => {
+        const ctx = await contextFor(si);
+        const log = await events.list(workflowIdFor(si.id));
+        return { si, ctx, log, status: await statusOf(si, ctx.compliance) };
+      }),
+    );
+    const net = await env.client.view(rows[0]!.si.invoice, now);
+    const fx = await env.client.fxProviderBalances();
+    const EXC: Record<string, string> = {
+      FALLBACK_REQUOTE: 'Tokenized failed before finality; fell back to correspondent',
+      SHORT_PAYMENT: 'Short payment: received less than quoted',
+      DUPLICATE_REJECTED: 'Duplicate invoice rejected by the shared registry',
+      COMPLIANCE_FAILED: 'Compliance failed',
+      SETTLEMENT_FAILED: 'Settlement failed on every route',
+    };
+    return {
+      asOf: now.toISOString(),
+      complianceQueue: await Promise.all(rows.map(async ({ si, ctx }) => ({
+        invoiceId: si.id,
+        invoiceNumber: si.invoice.invoiceNumber,
+        exporter: si.invoice.exporter.name,
+        buyer: si.invoice.buyer.name,
+        passed: ctx.compliance.passed,
+        failed: ctx.compliance.checks.filter((c) => c.status === 'fail').map((c) => ({ label: c.label, scope: c.scope, detail: c.detail })),
+        onChain: await (async () => {
+          const v = await env.client.view(si.invoice, now);
+          return {
+            exporterAttested: v.attested.exporterIecs.includes(si.invoice.exporter.iec),
+            buyerAttested: v.attested.buyerIds.includes(si.invoice.buyer.id),
+            exporterAllowListed: v.allowListedHolders.includes(si.invoice.exporter.iec),
+            buyerAllowListed: v.allowListedHolders.includes(si.invoice.buyer.id),
+          };
+        })(),
+      }))),
+      inFlight: rows
+        .filter(({ log }) => log.length > 0 && log.at(-1)!.type !== 'AUDITED')
+        .map(({ si, log }) => ({ invoiceId: si.id, invoiceNumber: si.invoice.invoiceNumber, state: log.at(-1)!.type, since: log.at(-1)!.at })),
+      liquidity: {
+        network: net.status,
+        pvpLimit: net.pvpLimit,
+        fxProviderTinr: { currency: 'INR', minor: fx?.tinr ?? 0n },
+        fxProviderTsgd: { currency: 'SGD', minor: fx?.tsgd ?? 0n },
+        members: net.memberBics,
+      },
+      exceptions: rows.flatMap(({ si, log, status }) => {
+        const kinds = new Set<string>(log.map((e) => e.type).filter((t) => t in EXC));
+        if (status === 'SHORT_PAYMENT') kinds.add('SHORT_PAYMENT');
+        return [...kinds].map((k) => ({
+          invoiceId: si.id,
+          invoiceNumber: si.invoice.invoiceNumber,
+          kind: k,
+          label: EXC[k],
+          at: log.find((e) => e.type === k)?.at ?? log.at(-1)!.at,
+          detail:
+            (log.find((e) => e.type === (k === 'SHORT_PAYMENT' ? 'RECONCILED' : k))?.payload as { explanation?: string[] } | undefined)?.explanation?.[0] ?? '',
+        }));
+      }),
+      ledger: (await env.client.committed()).slice(-12).reverse(),
+    };
+  });
 
   return app;
 }

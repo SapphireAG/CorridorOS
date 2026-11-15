@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { CompareView } from '@/components/CompareView';
+import { InvoiceWorkflow } from '@/components/InvoiceWorkflow';
 import { CompliancePanel } from '@/components/CompliancePanel';
 import { UseDemoClock } from '@/components/DemoClock';
 import { ScenarioChip, StatusChip } from '@/components/ui';
@@ -9,7 +9,7 @@ import { ist, money } from '@/lib/format';
 
 export default async function InvoicePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const [inv, quotes] = await Promise.all([api.invoice(id), api.quotes(id, 'balanced')]);
+  const [inv, quotes, wf] = await Promise.all([api.invoice(id), api.quotes(id, 'balanced'), api.workflow(id)]);
   if (!inv || !quotes) notFound();
 
   return (
@@ -47,8 +47,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
         </div>
       </header>
 
-
-      <CompareView invoiceId={inv.id} initial={quotes} />
+      <InvoiceWorkflow invoiceId={inv.id} quotes={quotes} initialEvents={wf?.events ?? []} />
 
       <CompliancePanel c={inv.compliance} invoiceHash={inv.invoiceHash} />
     </div>

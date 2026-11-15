@@ -14,6 +14,18 @@ export function SimulatedTag({ className = '' }: { className?: string }) {
 const STATUS: Record<string, { label: string; cls: string }> = {
   QUOTED: { label: 'Quoted', cls: 'bg-accent-soft text-accent' },
   COMPLIANCE_FAILED: { label: 'Compliance failed', cls: 'bg-fail-soft text-fail' },
+  INVOICE_RECEIVED: { label: 'Received', cls: 'bg-accent-soft text-accent' },
+  COMPLIANCE_PASSED: { label: 'Compliance passed', cls: 'bg-accent-soft text-accent' },
+  ROUTE_SELECTED: { label: 'Route selected', cls: 'bg-accent-soft text-accent' },
+  SETTLING: { label: 'Settling', cls: 'bg-amber-50 text-amber-800' },
+  FALLBACK_REQUOTE: { label: 'Falling back', cls: 'bg-amber-50 text-amber-800' },
+  SETTLED: { label: 'Settled', cls: 'bg-emerald-50 text-pass' },
+  PAID_OUT: { label: 'INR credited', cls: 'bg-emerald-50 text-pass' },
+  RECONCILED: { label: 'Reconciled', cls: 'bg-emerald-50 text-pass' },
+  AUDITED: { label: 'Realised and audited', cls: 'bg-emerald-50 text-pass' },
+  SHORT_PAYMENT: { label: 'Short payment', cls: 'bg-amber-50 text-amber-800' },
+  DUPLICATE_REJECTED: { label: 'Duplicate rejected', cls: 'bg-fail-soft text-fail' },
+  SETTLEMENT_FAILED: { label: 'Settlement failed', cls: 'bg-fail-soft text-fail' },
 };
 
 export function StatusChip({ status }: { status: string }) {

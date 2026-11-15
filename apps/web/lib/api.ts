@@ -1,5 +1,5 @@
 import 'server-only';
-import type { InvoiceDetail, InvoiceSummary, Profile, QuotesResponse, ScenarioSummary } from './types';
+import type { BankOverview, InvoiceDetail, InvoiceSummary, Profile, QuotesResponse, ScenarioSummary, WorkflowResponse } from './types';
 
 const API_URL = process.env.API_URL ?? 'http://127.0.0.1:4000';
 
@@ -23,4 +23,10 @@ export const api = {
   invoice: (id: string) => get<InvoiceDetail>(`/api/invoices/${encodeURIComponent(id)}`),
   quotes: (id: string, profile: Profile) =>
     get<QuotesResponse>(`/api/invoices/${encodeURIComponent(id)}/quotes?profile=${profile}`),
+  workflow: (id: string) => get<WorkflowResponse>(`/api/invoices/${encodeURIComponent(id)}/workflow`),
+  bank: () => get<BankOverview>('/api/bank/overview'),
+  audits: async () =>
+    (await get<Array<{ workflowId: string; invoiceId: string; invoiceNumber: string; exporter: string; events: number; state: string | null }>>(
+      '/api/audit',
+    )) ?? [],
 };

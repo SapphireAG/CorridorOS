@@ -1,6 +1,7 @@
 import {
   addMinutes,
   formatMoney,
+  formatZoned,
   invoiceHash,
   optimize,
   PROFILE_LABEL,
@@ -169,7 +170,7 @@ export async function runWorkflow(deps: EngineDeps, req: WorkflowRequest): Promi
     choice = {
       routeId: first,
       quote: firstQuote,
-      chosenBy: override ? 'exporter' : 'optimizer',
+      chosenBy: override && override !== decision.recommended ? 'exporter' : 'optimizer',
       explanation:
         override && override !== decision.recommended
           ? [`The exporter chose ${firstQuote.routeLabel} over the recommended route.`, ...decision.explanation]
@@ -275,7 +276,7 @@ export async function runWorkflow(deps: EngineDeps, req: WorkflowRequest): Promi
         explanation: [
           `${ch.quote.routeLabel} failed before finality (${r.message}).`,
           'Neither leg moved: the ledger committed nothing, so no money is stuck.',
-          `Re-quoted at ${retryAt.toISOString().slice(11, 16)} UTC and continuing on ${nextQuote.routeLabel}: ` +
+          `Re-quoted at ${formatZoned(retryAt, 'Asia/Kolkata')} and continuing on ${nextQuote.routeLabel}: ` +
             `${formatMoney(nextQuote.netInr)} expected.`,
         ],
       },

@@ -175,6 +175,17 @@ export class LedgerClient {
     return r.ok ? (r.value ?? undefined) : undefined;
   }
 
+  /** The FX provider's tSGD received and tINR still available. */
+  async fxProviderBalances(): Promise<{ tsgd: bigint; tinr: bigint } | undefined> {
+    const cfg = await this.config();
+    if (!cfg) return undefined;
+    const [s, i] = await Promise.all([
+      this.ledger.evaluate('AuditorMSP', 'TokenizedDeposit:balanceOf', 'tSGD', cfg.fxHolder),
+      this.ledger.evaluate('AuditorMSP', 'TokenizedDeposit:balanceOf', 'tINR', cfg.fxHolder),
+    ]);
+    return s.ok && i.ok ? { tsgd: BigInt(s.value), tinr: BigInt(i.value) } : undefined;
+  }
+
   committed(): Promise<CommittedTx[]> {
     return this.ledger.committed();
   }
