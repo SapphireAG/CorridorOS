@@ -1,6 +1,6 @@
 import { invoiceHash, InvoiceSchema, optimize, PROFILES, verifyAgainstAnchor, type ComplianceResult } from '@corridor/core';
 import { quoteAll } from '@corridor/routes';
-import { createDemoEnv, getScenario, SCENARIOS, SEED_MARKET, workflowIdFor, type DemoEnv } from '@corridor/scenarios';
+import { createDemoEnv, getScenario, SCENARIOS, SEED_MARKET, workflowIdFor, type DemoEnv, type DemoEnvOptions } from '@corridor/scenarios';
 import Fastify from 'fastify';
 import { z } from 'zod';
 import { createStore, type Store, type StoredInvoice } from './store';
@@ -27,6 +27,10 @@ export interface AppOptions {
   events?: EventStore;
   /** Pause between workflow steps so the timeline plays out live. 0 in tests. */
   paceMs?: number;
+  /** Ledger factory (LEDGER=drunix passes the Fabric Gateway client). Defaults to the in-memory fake. */
+  ledger?: DemoEnvOptions['ledger'];
+  /** Called on start and on every reset: a fresh namespace for ledger ids on a persistent network. */
+  namespace?: () => string | undefined;
 }
 
 const notFound = (id: string) => ({ ok: false, code: 'INVOICE_NOT_FOUND', message: `No invoice ${id}` });
@@ -38,7 +42,8 @@ export async function buildApp(opts: AppOptions) {
   const paceMs = opts.paceMs ?? 0;
   const start = getScenario(opts.defaultScenario) ?? SCENARIOS[0]!;
 
-  let env: DemoEnv = await createDemoEnv(start.clock);
+  const envOptions = (): DemoEnvOptions => ({ ledger: opts.ledger, namespace: opts.namespace?.() });
+  let env: DemoEnv = await createDemoEnv(start.clock, envOptions());
   let store: Store = createStore(start.id, env.clock);
   const running = new Map<string, Promise<StoredEvent[]>>();
 
@@ -46,7 +51,7 @@ export async function buildApp(opts: AppOptions) {
     await Promise.allSettled(running.values());
     running.clear();
     await events.reset();
-    env = await createDemoEnv(start.clock);
+    env = await createDemoEnv(start.clock, envOptions());
     store = createStore(start.id, env.clock);
   }
 
@@ -330,6 +335,7 @@ export async function buildApp(opts: AppOptions) {
         }));
       }),
       ledger: (await env.client.committed()).slice(-12).reverse(),
+      ledgerKind: env.ledger.kind,
     };
   });
 

@@ -273,17 +273,17 @@ matches the action.
 packages/routes/src/tokenized/adapter.ts   PvpPort interface (what the tokenized route needs)
 packages/ledger/src/contracts.ts           the five contracts as pure functions over a TxContext (done)
 packages/ledger/                           Ledger interface + InMemoryLedger (fake) + LedgerClient (done)
-                                           phase 8: FabricLedger via @hyperledger/fabric-gateway
+packages/ledger/src/fabric.ts              FabricLedger via @hyperledger/fabric-gateway (LEDGER=drunix, done)
 packages/ledger/src/wire.ts                wire format shared by chaincode and client: error codes, transient terms, JSON
 chaincode/corridor/                        the contracts wrapped with fabric-contract-api, tested on a mocked stub (done)
-network/                                   phase 8: 4-org network config, collections, deploy scripts
+network/                                   4-org DRUNIX network, ccaas builder, deploy scripts (done)
 ```
 
 `LEDGER=fake|drunix` chooses the implementation at start-up. The fake runs the same rules in memory as the
 chaincode (same error codes, same atomicity), so the demo never depends on the network being up, and the
 scenario tests run with no network at all.
 
-## 7. DRUNIX: what the repository shows, and the plan for phase 8
+## 7. DRUNIX: what the repository shows, and the network we run
 
 Read from [github.com/npci/drunix](https://github.com/npci/drunix) (main, commit `8090e0c`, 17 Oct 2026):
 
@@ -302,25 +302,72 @@ Read from [github.com/npci/drunix](https://github.com/npci/drunix) (main, commit
   and the TypeScript client sample uses `@hyperledger/fabric-gateway ^1.10`. Both match what we planned, so the
   contract code and the `Ledger` interface do not change.
 
-What this means on this machine (checked 16 Nov 2026: Apple silicon, 8 GB RAM, Docker Desktop with 6 GB
-and Rosetta enabled, about 15 GB free disk):
+### The local network (`pnpm network:up`, phase 8)
 
-1. **Prerequisites are Linux-first.** The scripts need bash 4+ and Go. Rather than install them on macOS, we
-   run the scripts from a small Linux tools container (bash, Go, make) that talks to Docker Desktop.
-2. **The images are `amd64` only.** Docker Hub lists a single `amd64` image for each of `drunix-peer`,
-   `drunix-orderer` and `drunix-vscc` `1.0.0`. They run under Rosetta (checked: an `amd64` container runs). If
-   emulation proves unstable, the fallback is building `arm64` images from the DRUNIX source.
-3. **Memory.** The host has 8 GB in total, so Docker gets about 6 GB. Two orgs × (lite peer + committing peer +
-   vscc) + orderer + YugabyteDB + KeyDB is already heavy, and we need **4 orgs**. Plan: one peer per org, one
-   Raft orderer, and the fallback below if YugabyteDB does not fit.
-4. **Fallback (allowed by CLAUDE.md):** if YugabyteDB, KeyDB or the lite peers do not come up locally, run a
-   plain Fabric v2.5 test network with the same chaincode. DRUNIX is backwards compatible, so nothing in our code
-   changes.
+`network/` brings up a **4-org channel on the DRUNIX images** and deploys our chaincode. Checked on 16 Nov 2026
+on Apple silicon (8 GB RAM, Docker Desktop with 6 GB and Rosetta).
 
-Phase 8 steps: extend the test network to the four MSPs in §3; deploy `chaincode/corridor/dist` (built by
-`pnpm --filter @corridor/chaincode build`) with `collections_config.json` and the default `MAJORITY` policy;
-implement `FabricLedger` (the `Ledger` interface over the Gateway, using `toWire`, `parseLedgerError` and
-`decodeResult` from `wire.ts`); pass it to `createDemoEnv` through its `ledger` option; switch with `LEDGER=drunix`.
+| Container | Image | Notes |
+|---|---|---|
+| `orderer.orderer.corridor` | `npcioss/drunix-orderer:1.0.0` | One Raft orderer, channel participation API |
+| `peer0.{adbankin,buyerbanksg,fxprovider,auditor}.corridor` | `npcioss/drunix-peer:1.0.0` | One peer per org, LevelDB state |
+| `keydb.<org>.corridor` | `eqalpha/keydb` | One per org (the DRUNIX peer requires it) |
+| `corridor-cc` | built from `chaincode/corridor` | Chaincode as a service (Node 22), native arm64; every peer dials it |
+
+How it is run: `network/network.mjs` uses Docker only. Every Fabric CLI step (cryptogen, configtxgen,
+osnadmin, peer lifecycle) runs inside `hyperledger/fabric-tools:2.5`, so the host needs no bash 4, Go or
+Fabric binaries. Every step is idempotent. `pnpm network:down` removes everything.
+
+What DRUNIX needed beyond a plain Fabric 2.5 setup. We found these by running it; none is in the README:
+
+1. **The images are `amd64` only.** They run under Rosetta. Setup takes about 3 minutes, and a full six-scenario
+   run takes 70 to 115 seconds.
+2. **The peer always connects to KeyDB** (`peer.kvstore.address`, used for a distributed lock), even with every
+   DRUNIX feature off. We run one KeyDB per org.
+3. **The KeyDB transient store did not work for us** with one all-in-one peer per org. Private data failed to
+   persist (`failed get min height`), so the first lifecycle approval committed without its private data. We set
+   `CORE_PEER_KVSTORE_ENABLED=false`, so private data waits in the peer's local transient store (standard Fabric).
+4. **A non-lite peer refuses chaincode installs** unless `CORE_PEER_INSTALLCCALLOWED=true` (a comment in
+   `core/endorser/endorser.go`). Our peers endorse and commit, so it is set.
+5. **The orderer panics on channel join** (`maxBytes must be greater than 0`) unless
+   `ORDERER_FILELEDGER_KVSTORECACHESIZE` and `ORDERER_FILELEDGER_ORGBLOCKCACHESIZE` are set, as in DRUNIX's own
+   compose file.
+6. **The peer image has no chaincode-as-a-service builder**, although its `core.yaml` points to
+   `/opt/hyperledger/ccaas_builder`. `network/builders/ccaas` supplies one as three POSIX sh scripts.
+
+Not used: the Lite Peer / Committing Peer split, the vscc validation service and YugabyteDB. For four orgs
+that is about 20 containers, including four YugabyteDB instances. We have not tried it on this laptop; the
+network as configured uses about 750 MB. Our code does not depend on the topology, so a larger machine can
+switch them on in `network/compose.yaml` alone.
+
+### What runs on the network
+
+- **Chaincode definition:** `corridor` v1.0, approved by all four orgs. Policy
+  `OutOf(2, ADBankIN, BuyerBankSG, FXProvider peers)`, collection `pvpTerms` (`chaincode/corridor/collections_config.json`).
+- **`FabricLedger`** (`packages/ledger/src/fabric.ts`): the `Ledger` interface over `@hyperledger/fabric-gateway`.
+  Each org uses its own client identity and its own peer. The Auditor's peer follows the blocks, so the bank
+  desk's ledger feed shows the submitter and the **endorsing orgs read from each block**.
+- **`LEDGER=drunix pnpm dev`** runs the whole app on the network. Reset demo keeps the connection.
+
+Three ways a real ledger differs from the in-memory fake, and how we handle each:
+
+- **It persists.** Each demo session writes its ledger ids (invoice fingerprint, workflow id, settlement id)
+  under its own namespace (`LedgerClientOptions.namespace`), so Reset demo can replay the same invoices.
+  Within a session, scenario f's duplicate is still rejected. Seeding converges: it tops balances up and skips
+  writes that are already in place.
+- **It runs on real time.** The demo has a fixed clock. A PvP deadline computed on the demo clock is moved to
+  the same distance from real time before it is proposed. The feed shows real commit times.
+- **Scenario d is enforced by the network.** The injected fault drops the FX provider from the endorsing
+  organisations. The transaction is still ordered, but every peer marks it `ENDORSEMENT_POLICY_FAILURE`
+  because the chaincode's key-level policy on the PvP record needs all three banks. Nothing is written, and the
+  workflow falls back to the correspondent route.
+
+Evidence (`LEDGER=drunix pnpm vitest run drunix`, `apps/api/src/workflow/drunix.test.ts`): all six scenarios
+end with the same states, routes and reconciliation results as on the fake ledger. Each audit chain verifies
+against its anchor read from the network. Every settled PvP was endorsed by exactly ADBankIN, BuyerBankSG and
+FXProvider. Scenario d's PvP shows as `ENDORSEMENT_POLICY_FAILURE`. The test also passes on a second run against
+the same persistent ledger. We also fetched all 59 blocks of the first run with the peer CLI: none contains a
+PvP terms field or an exporter's IEC.
 
 ### How the chaincode runs the shared contracts
 
@@ -349,7 +396,7 @@ Evidence that the chaincode and the fake ledger are the same system:
 | Money arithmetic, compliance rules, optimizer, explanations | Real code, tested |
 | Fees, FX spreads, mid rates, cut-offs, holiday calendars | Illustrative seed data, labelled "simulated" in the UI |
 | Correspondent route | Simulated (no SWIFT connection); emits pacs.008-shaped messages |
-| Tokenized route | Quotes are simulated. Settlement runs the real contract rules (`packages/ledger/src/contracts.ts`) on an in-memory ledger today; the same functions become the chaincode in phase 7 and run on DRUNIX in phase 8 |
+| Tokenized route | Quotes are simulated. Settlement runs the real contract rules (`packages/ledger/src/contracts.ts`): in memory with `LEDGER=fake` (default), or as the `corridor` chaincode on a local 4-org DRUNIX network with `LEDGER=drunix` |
 | Workflow, reconciliation, audit hash chain and anchor verification | Real code, tested; events in memory or PostgreSQL |
 | Purpose codes, realisation deadline, e-BRC/FIRA-style records | Illustrative; not a statement of RBI/FEMA rules or approval |
 | Exporters, buyers, banks, BICs, PAN/GSTIN/IEC values | Synthetic |

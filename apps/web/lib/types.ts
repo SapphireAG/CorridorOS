@@ -93,4 +93,5 @@ export interface BankOverview {
   liquidity: { network: string; pvpLimit: MoneyWire; fxProviderTinr: MoneyWire; fxProviderTsgd: MoneyWire; members: string[] };
   exceptions: Array<{ invoiceId: string; invoiceNumber: string; kind: string; label: string; at: string; detail: string }>;
   ledger: Array<{ txId: string; blockNumber: number; fn: string; submitter: string; endorsedBy: string[]; committedAt: string }>;
+  ledgerKind: 'fake' | 'chaincode-mock' | 'drunix';
 }

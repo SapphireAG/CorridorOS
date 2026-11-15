@@ -32,6 +32,19 @@ docker compose up -d postgres
 DATABASE_URL=postgres://corridor:corridor@localhost:5432/corridor pnpm dev
 ```
 
+Optional: run on a real 4-org **DRUNIX** network instead of the in-memory ledger. Needs Docker only (the network uses
+about 750 MB of memory once running); the first start pulls the images and takes a few minutes.
+
+```bash
+pnpm network:up              # orderer + 4 DRUNIX peers + chaincode, deployed and smoke-tested
+LEDGER=drunix pnpm dev       # same app, every ledger call goes through the Fabric Gateway
+LEDGER=drunix pnpm vitest run drunix   # all six scenarios on the network
+pnpm network:down            # remove containers, volumes and generated crypto material
+```
+
+The DRUNIX images are published for amd64 only; on Apple silicon enable Rosetta in Docker Desktop.
+See [docs/ARCHITECTURE.md §7](docs/ARCHITECTURE.md) for the topology and the DRUNIX settings it needs.
+
 ## Demo scenarios
 
 | | Scenario | What it shows |
@@ -53,6 +66,7 @@ packages/routes     RouteAdapter + correspondent simulator + tokenized route
 packages/ledger     The five contracts, an in-memory ledger that runs them, and the domain client
 packages/scenarios  Six seeded scenarios with fixed clocks and a seeded ledger
 chaincode/corridor  The same contracts as Fabric chaincode (fabric-contract-api), tested on a mocked stub
+network/            Local 4-org DRUNIX network: compose, channel config, ccaas builder, deploy scripts
 docs/               ARCHITECTURE.md, DATA.md (why each simulated number), PLAN.md
 ```
 

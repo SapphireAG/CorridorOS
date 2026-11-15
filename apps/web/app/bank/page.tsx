@@ -149,7 +149,11 @@ export default async function BankPage() {
           </table>
         </Section>
 
-        <Section title="Shared ledger: latest committed transactions" aside={<span className="text-xs text-muted">In-memory ledger (LEDGER=fake)</span>}>
+        <Section title="Shared ledger: latest committed transactions" aside={
+            <span className="text-xs text-muted">
+              {b.ledgerKind === 'drunix' ? 'DRUNIX network (LEDGER=drunix): read from the blocks, committed in real time' : 'In-memory ledger (LEDGER=fake)'}
+            </span>
+          }>
           <table className="w-full text-sm">
             <thead>
               <tr>
