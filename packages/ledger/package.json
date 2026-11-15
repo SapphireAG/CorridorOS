@@ -4,7 +4,18 @@
   "private": true,
   "type": "module",
   "description": "The five corridor contracts as pure functions, an in-memory ledger that runs them, and the domain client.",
-  "exports": { ".": "./src/index.ts", "./contracts": "./src/contracts.ts" },
-  "scripts": { "typecheck": "tsc -p tsconfig.json" },
-  "dependencies": { "@corridor/core": "workspace:*" }
+  "exports": {
+    ".": "./src/index.ts",
+    "./contracts": "./src/contracts.ts",
+    "./fabric": "./src/fabric.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@corridor/core": "workspace:*",
+    "@grpc/grpc-js": "^1.14.7",
+    "@hyperledger/fabric-gateway": "^1.10",
+    "@hyperledger/fabric-protos": "^0.2.2"
+  }
 }
