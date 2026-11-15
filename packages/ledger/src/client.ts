@@ -29,9 +29,32 @@ export interface LedgerView {
 
 export type PvpError = 'FAILED_BEFORE_FINALITY' | 'LEDGER_UNAVAILABLE';
 
+export interface LedgerClientOptions {
+  /**
+   * Prefix for every id this client writes to the ledger (invoice hashes, workflow ids, settlement ids).
+   * A persistent network keeps its state when the demo is reset, so each demo session uses its own
+   * namespace and can replay the same invoices. Within a session duplicates are still rejected. Leave it
+   * unset for the in-memory ledger and in production.
+   */
+  namespace?: string;
+}
+
 /** Domain-level operations over a Ledger: what the orchestrator and the tokenized route call. */
 export class LedgerClient {
-  constructor(readonly ledger: Ledger) {}
+  constructor(
+    readonly ledger: Ledger,
+    private readonly opts: LedgerClientOptions = {},
+  ) {}
+
+  /** The invoice fingerprint as stored on the ledger (namespaced when a namespace is set). */
+  ledgerInvoiceHash(invoiceHash: string): string {
+    return this.opts.namespace ? sha256Hex(`${this.opts.namespace}|${invoiceHash}`) : invoiceHash;
+  }
+
+  /** A workflow or settlement id as stored on the ledger. */
+  ledgerId(id: string): string {
+    return this.opts.namespace ? `${this.opts.namespace}.${id}` : id;
+  }
 
   private async config(): Promise<NetworkConfig | undefined> {
     const r = await this.ledger.evaluate('AuditorMSP', 'Network:get');
@@ -85,21 +108,22 @@ export class LedgerClient {
 
   /** InvoiceRegistry.register, by the exporter's AD bank. Every route does this (scenario f). */
   async registerInvoice(invoiceHash: string, workflowRef: string): Promise<Result<InvoiceRecord, LedgerErrorCode>> {
-    const r = await this.ledger.submit('ADBankINMSP', 'InvoiceRegistry:register', invoiceHash, workflowRef);
+    const ref = this.ledgerId(workflowRef);
+    const r = await this.ledger.submit('ADBankINMSP', 'InvoiceRegistry:register', this.ledgerInvoiceHash(invoiceHash), ref);
     if (!r.ok && r.code === 'DUPLICATE_INVOICE') {
       // A retry of our own registration is not a duplicate (idempotent step).
       const existing = await this.getInvoice(invoiceHash);
-      if (existing.ok && existing.value.workflowRef === workflowRef) return existing;
+      if (existing.ok && existing.value.workflowRef === ref) return existing;
     }
     return r;
   }
 
   getInvoice(invoiceHash: string) {
-    return this.ledger.evaluate('AuditorMSP', 'InvoiceRegistry:get', invoiceHash);
+    return this.ledger.evaluate('AuditorMSP', 'InvoiceRegistry:get', this.ledgerInvoiceHash(invoiceHash));
   }
 
   setInvoiceStatus(invoiceHash: string, status: 'SETTLING' | 'SETTLED' | 'REALISED') {
-    return this.ledger.submit('ADBankINMSP', 'InvoiceRegistry:setStatus', invoiceHash, status);
+    return this.ledger.submit('ADBankINMSP', 'InvoiceRegistry:setStatus', this.ledgerInvoiceHash(invoiceHash), status);
   }
 
   /** PvpPort for the tokenized route: propose with private terms, then execute atomically. */
@@ -121,8 +145,9 @@ export class LedgerClient {
     const payeeBank = this.mspForBic(cfg, req.payeeBank);
     if (!payerBank || !payeeBank) return err('FAILED_BEFORE_FINALITY', 'A bank in this payment is not a network member');
 
+    const settlementId = this.ledgerId(req.settlementId);
     const terms: PvpTerms = {
-      invoiceHash: req.invoiceHash,
+      invoiceHash: this.ledgerInvoiceHash(req.invoiceHash),
       payerBank,
       payeeBank,
       payerHolder: subjectId(req.buyerId),
@@ -133,13 +158,13 @@ export class LedgerClient {
       tinrMinor: req.tinrMinor.toString(),
       rate: req.rate,
     };
-    const proposed = await this.ledger.submit('ADBankINMSP', 'PvPSettlement:propose', req.settlementId, JSON.stringify(terms), req.expiresAt);
+    const proposed = await this.ledger.submit('ADBankINMSP', 'PvPSettlement:propose', settlementId, JSON.stringify(terms), req.expiresAt);
     if (!proposed.ok && proposed.code !== 'ALREADY_FINAL') return this.beforeFinality(proposed);
 
-    const executed = await this.ledger.submit('ADBankINMSP', 'PvPSettlement:execute', req.settlementId);
+    const executed = await this.ledger.submit('ADBankINMSP', 'PvPSettlement:execute', settlementId);
     if (!executed.ok) {
       // Retrying an already-executed settlement is safe: report the earlier result (idempotent step).
-      const existing = await this.ledger.evaluate('AuditorMSP', 'PvPSettlement:get', req.settlementId);
+      const existing = await this.ledger.evaluate('AuditorMSP', 'PvPSettlement:get', settlementId);
       if (existing.ok && existing.value.status === 'EXECUTED' && existing.value.executedTxId) {
         return ok({ txId: existing.value.executedTxId, finalAt: await this.committedAt(existing.value.executedTxId) });
       }
@@ -166,12 +191,12 @@ export class LedgerClient {
   }
 
   anchor(workflowId: string, seq: number, headHash: string): Promise<Result<AnchorRecord, LedgerErrorCode>> {
-    return this.ledger.submit('ADBankINMSP', 'AuditAnchor:anchor', workflowId, seq, headHash);
+    return this.ledger.submit('ADBankINMSP', 'AuditAnchor:anchor', this.ledgerId(workflowId), seq, headHash);
   }
 
   /** Read by the Auditor org from its own peer. */
   async latestAnchor(workflowId: string): Promise<AnchorRecord | undefined> {
-    const r = await this.ledger.evaluate('AuditorMSP', 'AuditAnchor:latest', workflowId);
+    const r = await this.ledger.evaluate('AuditorMSP', 'AuditAnchor:latest', this.ledgerId(workflowId));
     return r.ok ? (r.value ?? undefined) : undefined;
   }
 

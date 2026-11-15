@@ -82,14 +82,17 @@ export interface DemoEnvOptions {
    * mocked stub, and LEDGER=drunix (phase 8) will pass the Fabric Gateway client. The options carry the
    * demo clock and scenario d's fault injection.
    */
-  ledger?: (opts: InMemoryLedgerOptions) => Ledger;
+  ledger?: (opts: InMemoryLedgerOptions) => Ledger | Promise<Ledger>;
+  /** Namespace for ledger ids, for a persistent network (see LedgerClientOptions). */
+  namespace?: string;
 }
 
 export async function createDemoEnv(startIso: string = SCENARIOS[0]!.clock, options: DemoEnvOptions = {}): Promise<DemoEnv> {
   const clock = fixedClock(startIso);
   // Scenario d: the FX provider's peer refuses to endorse the PvP for this invoice, so it fails before finality.
-  const refusedFor = new Set(SCENARIOS.filter((s) => s.faults.tokenizedFailsBeforeFinality).map((s) => invoiceHash(s.invoice)));
-  const ledger = (options.ledger ?? ((o) => new InMemoryLedger(o)))({
+  // The set is filled once the client exists, because the ledger stores namespaced hashes.
+  const refusedFor = new Set<string>();
+  const ledger = await (options.ledger ?? ((o) => new InMemoryLedger(o)))({
     clock,
     refuseEndorsement: (fn, args, read) => {
       if (fn !== 'PvPSettlement:execute') return undefined;
@@ -97,7 +100,8 @@ export async function createDemoEnv(startIso: string = SCENARIOS[0]!.clock, opti
       return rec && refusedFor.has((JSON.parse(rec) as { invoiceHash: string }).invoiceHash) ? 'FXProviderMSP' : undefined;
     },
   });
-  const client = new LedgerClient(ledger);
+  const client = new LedgerClient(ledger, { namespace: options.namespace });
+  for (const s of SCENARIOS) if (s.faults.tokenizedFailsBeforeFinality) refusedFor.add(client.ledgerInvoiceHash(invoiceHash(s.invoice)));
   await seedLedger(ledger, LEDGER_SEED);
 
   // Scenario f: the original invoice is already in the shared registry under its own workflow.
