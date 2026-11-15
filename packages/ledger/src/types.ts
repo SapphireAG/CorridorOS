@@ -27,6 +27,8 @@ export type LedgerErrorCode =
   | 'TERMS_MISMATCH'
   | 'ANCHOR_NOT_INCREASING'
   | 'NOT_CONFIGURED'
+  /** The chaincode rejected an argument at its boundary (wrong format, unknown token, missing private input). */
+  | 'INVALID_ARGUMENT'
   /** A required endorsing peer refused or timed out. Nothing was ordered or committed. */
   | 'ENDORSEMENT_REFUSED'
   | 'LEDGER_UNAVAILABLE';

@@ -9,7 +9,8 @@ import { ISSUER, PVP_ENDORSERS, type CommittedTx, type LedgerErrorCode, type Org
  *  - FabricLedger (LEDGER=drunix, phase 8): the same function names through @hyperledger/fabric-gateway.
  */
 export interface Ledger {
-  readonly kind: 'fake' | 'drunix';
+  /** fake: in-memory; chaincode-mock: the real chaincode on a mocked stub (tests); drunix: a real network. */
+  readonly kind: 'fake' | 'chaincode-mock' | 'drunix';
   /** Endorse, order and commit. The value is returned only once the transaction is final. */
   submit<F extends ContractFn>(as: Org, fn: F, ...args: ArgsOf<F>): Promise<Result<ValueOf<F>, LedgerErrorCode>>;
   /** Query one org's peer. Nothing is written. */

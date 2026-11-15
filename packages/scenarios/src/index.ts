@@ -18,7 +18,7 @@ import {
   type RouteAdapter,
   type RouteContext,
 } from '@corridor/routes';
-import { InMemoryLedger, LedgerClient, seedLedger } from '@corridor/ledger';
+import { InMemoryLedger, LedgerClient, seedLedger, type InMemoryLedgerOptions, type Ledger } from '@corridor/ledger';
 import { z } from 'zod';
 import a from '../data/a-friday-evening.json';
 import b from '../data/b-small-midweek.json';
@@ -70,17 +70,26 @@ export const workflowIdFor = (invoiceId: string): string => `wf_${invoiceId.repl
 /** Everything a demo run needs: a fixed clock, a seeded in-memory ledger, and context and adapter builders. */
 export interface DemoEnv {
   clock: ReturnType<typeof fixedClock>;
-  ledger: InMemoryLedger;
+  ledger: Ledger;
   client: LedgerClient;
   contextFor(invoiceId: string, invoice: Invoice, now: Date): Promise<RouteContext>;
   adaptersFor(s: Scenario | undefined): RouteAdapter[];
 }
 
-export async function createDemoEnv(startIso: string = SCENARIOS[0]!.clock): Promise<DemoEnv> {
+export interface DemoEnvOptions {
+  /**
+   * Builds the ledger. Defaults to the in-memory fake. The chaincode tests pass the real chaincode on a
+   * mocked stub, and LEDGER=drunix (phase 8) will pass the Fabric Gateway client. The options carry the
+   * demo clock and scenario d's fault injection.
+   */
+  ledger?: (opts: InMemoryLedgerOptions) => Ledger;
+}
+
+export async function createDemoEnv(startIso: string = SCENARIOS[0]!.clock, options: DemoEnvOptions = {}): Promise<DemoEnv> {
   const clock = fixedClock(startIso);
   // Scenario d: the FX provider's peer refuses to endorse the PvP for this invoice, so it fails before finality.
   const refusedFor = new Set(SCENARIOS.filter((s) => s.faults.tokenizedFailsBeforeFinality).map((s) => invoiceHash(s.invoice)));
-  const ledger = new InMemoryLedger({
+  const ledger = (options.ledger ?? ((o) => new InMemoryLedger(o)))({
     clock,
     refuseEndorsement: (fn, args, read) => {
       if (fn !== 'PvPSettlement:execute') return undefined;
