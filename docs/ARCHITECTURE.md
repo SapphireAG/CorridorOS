@@ -135,7 +135,7 @@ operate at least one Raft node, so no single institution controls ordering.
 | Token balances and movements | Public state, keyed by **pseudonymous holder id** | All four orgs |
 | Audit chain head (hash + sequence) | Public state, `AuditAnchor` | All four orgs |
 
-Holder ids on the ledger are `sha256(issuerSalt || IEC)` (or the buyer id), not names or IECs. The issuing
+Holder ids on the ledger are `p_` + `sha256("corridor-subject-v1|" + IEC)` (or the buyer id), not names or IECs. The prototype uses one namespace; production would salt per issuer. The issuing
 bank keeps the mapping. The auditor can ask the bank to reveal one mapping per case.
 
 ## 4. The smart contracts
@@ -267,7 +267,8 @@ matches the action.
 
 ```
 packages/routes/src/tokenized/adapter.ts   PvpPort interface (what the tokenized route needs)
-packages/ledger/                           phase 4: Ledger interface + InMemoryLedger (fake)
+packages/ledger/src/contracts.ts           the five contracts as pure functions over a TxContext (done)
+packages/ledger/                           Ledger interface + InMemoryLedger (fake) + LedgerClient (done)
                                            phase 8: FabricLedger via @hyperledger/fabric-gateway
 chaincode/corridor/                        phase 7: the five contracts + unit tests with mocked stubs
 network/                                   phase 8: 4-org network config, collections, deploy scripts
@@ -277,17 +278,41 @@ network/                                   phase 8: 4-org network config, collec
 chaincode (same error codes, same atomicity), so the demo never depends on the network being up, and the
 scenario tests run with no network at all.
 
-## 7. DRUNIX: open questions (needs a human)
+## 7. DRUNIX: what the repository shows, and the plan for phase 8
 
-DRUNIX (NPCI's Hyperledger Fabric fork, compatible with Fabric v2.5.x) was released in June 2026. Nothing
-above relies on DRUNIX-specific features; it uses only standard Fabric 2.5 concepts (MSPs, channels,
-endorsement and key-level policies, private data collections, Gateway SDK). Before phase 8, the team needs to:
+Read from [github.com/npci/drunix](https://github.com/npci/drunix) (main, commit `8090e0c`, 17 Oct 2026):
 
-1. **Share the DRUNIX and Falcon repository and docs URLs** so the network tooling is read, not guessed.
-2. Confirm whether the **YugabyteDB state database**, **KeyDB transient store** and **Lite Peers** work in a
-   local docker setup. If they do not, the plan falls back to a plain Fabric v2.5 test network with CouchDB.
-   The chaincode is unchanged either way.
-3. Check whether DRUNIX changes chaincode packaging or lifecycle commands compared with Fabric 2.5.
+- **What it is.** A fork of Hyperledger Fabric, backwards compatible with Fabric v2.5.x (release notes up to
+  v2.5.13), Apache-2.0. It adds: the peer split into a **Lite Peer** (endorsement only, stateless) and a
+  **Committing Peer** (validation and commit); a stateless **validation service** (`drunix-vscc`) that replaces
+  in-peer VSCC; **YugabyteDB** as an SQL state database; and a **KeyDB** transient store shared by an org's peers,
+  so private data is not pushed between peers.
+- **Test network.** `drunix-network/test-network/network.sh` (the Fabric script with extras): **2 orgs**, each
+  with a lite peer, a committing peer and a vscc server, plus a Raft orderer. The database defaults to
+  `yugabyte`. Images are `npcioss/drunix-peer:1.0.0`, `npcioss/drunix-orderer:1.0.0` and
+  `npcioss/drunix-vscc:1.0.0`, plus `yugabytedb/yugabyte:2025.2.0.0-b131` and `eqalpha/keydb`.
+  Binaries are built from source with `make peer orderer configtxgen ...` (needs Go).
+- **Chaincode.** `./network.sh deployCC -ccl typescript` is supported, with `-cccg` for private data
+  collection configs and `-ccep` for endorsement policies. The TypeScript sample uses `fabric-contract-api ~2.5`,
+  and the TypeScript client sample uses `@hyperledger/fabric-gateway ^1.10`. Both match what we planned, so the
+  contract code and the `Ledger` interface do not change.
+
+What this means on this machine (Apple silicon, Docker Desktop with **4 GB** of memory, macOS bash 3.2):
+
+1. **Prerequisites are Linux-first.** The README lists Linux, and the scripts need **bash 4+** (`brew install bash`)
+   and Go to build the CLI binaries.
+2. **Image architecture is unconfirmed.** We could not confirm that the `npcioss/*` images publish an `arm64`
+   build. If they are `amd64` only, they run under emulation: slow, but usually workable.
+3. **Memory.** Two orgs × (lite peer + committing peer + vscc) + orderer + YugabyteDB + KeyDB is heavy for 4 GB.
+   Our design needs **4 orgs**. Plan: raise Docker's memory to 8 GB or more, or run the four orgs as
+   "2 peer orgs + 2 orgs added with the addOrg pattern".
+4. **Fallback (allowed by CLAUDE.md):** if YugabyteDB, KeyDB or the lite peers do not come up locally, run a
+   plain Fabric v2.5 test network with the same chaincode. DRUNIX is backwards compatible, so nothing in our code
+   changes.
+
+Phase 8 steps: package `chaincode/corridor` (phase 7, bundling `packages/ledger/src/contracts.ts`); extend the
+test network to the four MSPs in §3; deploy with the `pvpTerms` collection config and the `execute` endorsement
+policy; implement `FabricLedger` (the `Ledger` interface over the Gateway); switch with `LEDGER=drunix`.
 
 ## 8. What is simulated and what is real
 
@@ -296,6 +321,7 @@ endorsement and key-level policies, private data collections, Gateway SDK). Befo
 | Money arithmetic, compliance rules, optimizer, explanations | Real code, tested |
 | Fees, FX spreads, mid rates, cut-offs, holiday calendars | Illustrative seed data, labelled "simulated" in the UI |
 | Correspondent route | Simulated (no SWIFT connection); emits pacs.008-shaped messages |
-| Tokenized route | Quotes are simulated; settlement will run real chaincode (phase 7 and 8) |
+| Tokenized route | Quotes are simulated. Settlement runs the real contract rules (`packages/ledger/src/contracts.ts`) on an in-memory ledger today; the same functions become the chaincode in phase 7 and run on DRUNIX in phase 8 |
+| Workflow, reconciliation, audit hash chain and anchor verification | Real code, tested; events in memory or PostgreSQL |
 | Purpose codes, realisation deadline, e-BRC/FIRA-style records | Illustrative; not a statement of RBI/FEMA rules or approval |
 | Exporters, buyers, banks, BICs, PAN/GSTIN/IEC values | Synthetic |
