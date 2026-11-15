@@ -10,20 +10,18 @@ Build order follows CLAUDE.md. Each phase ends with passing tests and a commit.
 | 4 | ledger fake + routes/tokenized | Done: five contracts as pure functions, `InMemoryLedger`, `LedgerClient` (PvP, redeem, anchors); routing reads ledger state |
 | 5 | api: event-sourced workflow engine, SSE timeline | Done: states to AUDITED, idempotent steps, fallback, Postgres or memory events, SSE, audit and bank endpoints |
 | 6 | scenarios: six seeded scenarios, fixed clock | Done: all six run end to end, including d (fallback), e (short payment) and f (duplicate) |
-| 7 | chaincode: five contracts, mocked-stub tests | To do: wrap `packages/ledger/src/contracts.ts` with `fabric-contract-api` |
-| 8 | network: 4-org DRUNIX/Fabric, `LEDGER=drunix` | Repo read (see ARCHITECTURE §7); needs Docker memory raised and bash 4 + Go installed |
+| 7 | chaincode: five contracts, mocked-stub tests | Done: `chaincode/corridor` wraps the shared contracts; byte-for-byte parity with the fake, all six scenarios run on it; bundle loads in `fabric-nodeenv:2.5` |
+| 8 | network: 4-org DRUNIX/Fabric, `LEDGER=drunix` | Ready to start: Docker 6 GB + Rosetta, 15 GB free; DRUNIX images are `amd64` only (see ARCHITECTURE §7) |
 | 9 | web: exporter view, auditor verify, bank view | Done: compare, confirm, live timeline, settled + realisation record, auditor Verify with tamper demo, bank desk |
 | 10 | Demo hardening: `pnpm demo`, reset, recorded video | `pnpm demo` and reset work; README screenshot, `docs/DEMO.md`, video and LICENSE to do |
 
 ## Next steps, in order
 
-1. **chaincode/corridor**: `fabric-contract-api` wrappers around the shared contract functions, a `ctx.stub`
-   implementation of `TxContext`, unit tests with mocked stubs, and the `pvpTerms` collection config.
-2. **network/**: 4-org test network based on `drunix-network/test-network`, deploy script, `FabricLedger`,
-   `LEDGER=drunix` (human in the loop).
-3. `docs/DEMO.md` click path, README screenshot and Mermaid diagram refresh, recorded fallback video.
-4. LICENSE (the team chooses; DRUNIX itself is Apache-2.0).
-5. Bank-ops "approve once" compliance action (a review state for fuzzy sanctions hits), if time allows.
+1. **network/**: 4-org test network based on `drunix-network/test-network`, run from a Linux tools container;
+   deploy `chaincode/corridor/dist`; `FabricLedger` over the Gateway; `LEDGER=drunix` (human in the loop).
+2. `docs/DEMO.md` click path, README screenshot and Mermaid diagram refresh, recorded fallback video.
+3. LICENSE (the team chooses; DRUNIX itself is Apache-2.0).
+4. Bank-ops "approve once" compliance action (a review state for fuzzy sanctions hits), if time allows.
 
 ## Earlier prototype (~/Downloads/citiHack)
 
@@ -50,3 +48,9 @@ signed bundle (an ephemeral key proves nothing; we anchor the chain head on the 
   auditor can verify rejections as well as payments.
 - **Events in PostgreSQL are optional** (`DATABASE_URL`). Without it, the event store is in memory, so a fresh
   clone runs `pnpm test` and `pnpm demo` with no Docker.
+- **The chaincode replays the shared contracts instead of re-implementing them.** Contracts stay synchronous
+  pure functions; the chaincode fetches keys on demand and re-runs (ARCHITECTURE §7). One copy of every rule.
+- **No decorators in the chaincode.** fabric-contract-api infers each transaction from the method name and
+  arity; the build checks all 21. This keeps the bundle plain TypeScript with no `reflect-metadata` setup.
+- **PvP terms go in the transient map.** The chaincode refuses terms sent any other way, and refuses extra
+  fields in them, so nothing private reaches a block by accident.

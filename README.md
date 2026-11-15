@@ -52,6 +52,7 @@ packages/core       Pure domain logic: money, compliance, optimizer, reconciliat
 packages/routes     RouteAdapter + correspondent simulator + tokenized route
 packages/ledger     The five contracts, an in-memory ledger that runs them, and the domain client
 packages/scenarios  Six seeded scenarios with fixed clocks and a seeded ledger
+chaincode/corridor  The same contracts as Fabric chaincode (fabric-contract-api), tested on a mocked stub
 docs/               ARCHITECTURE.md, DATA.md (why each simulated number), PLAN.md
 ```
 

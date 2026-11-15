@@ -235,12 +235,16 @@ Auditor org's own peer. A match proves that nobody has edited the off-chain log 
 
 | Operation | Policy |
 |---|---|
-| Chaincode default | `MAJORITY` of ADBankIN, BuyerBankSG, FXProvider (Auditor excluded) |
-| `register`, `attest`, `anchor` | The calling bank + one other bank (default majority) |
-| `mint`, `burn`, `allowList` | Issuer peer (key-level policy) |
-| `transfer` | Issuer of that token (key-level policy) |
-| `PvPSettlement.execute` | `AND` of all three active orgs |
-| Collection `pvpTerms` | Members: the 3 active orgs + Auditor; `memberOnlyWrite: true`; Auditor writes blocked in chaincode |
+| Chaincode default (set at deploy, phase 8) | `MAJORITY` of ADBankIN, BuyerBankSG, FXProvider (Auditor excluded) |
+| `register`, `attest`, `anchor`, `allowList` | Chaincode default; the contract also checks the caller (issuer, registering bank, no Auditor) |
+| Token balance keys `BAL~tSGD~*`, `BAL~tINR~*` | Key-level policy set by the chaincode when the key is created: the token's issuer peer |
+| PvP record keys `PVP~*` (`execute`, `cancel`) | Key-level policy set at `propose`: `AND` of ADBankIN, BuyerBankSG and FXProvider peers |
+| Collection `pvpTerms` | Members: the 3 active orgs + Auditor; `memberOnlyWrite: true`; only ADBankIN can propose (checked in chaincode) |
+
+The "all three banks" rule for PvP is enforced by the network, not only by the client: Fabric rejects at
+validation any write to a `PVP~` key that lacks the three endorsements. `chaincode/corridor/src/corridor.ts`
+(`keyPolicy`) is where these key-level policies are set. The exact terms are sent in the **transient map**,
+never as transaction arguments, because arguments are written into the block.
 
 ## 5. Users and identities
 
@@ -270,7 +274,8 @@ packages/routes/src/tokenized/adapter.ts   PvpPort interface (what the tokenized
 packages/ledger/src/contracts.ts           the five contracts as pure functions over a TxContext (done)
 packages/ledger/                           Ledger interface + InMemoryLedger (fake) + LedgerClient (done)
                                            phase 8: FabricLedger via @hyperledger/fabric-gateway
-chaincode/corridor/                        phase 7: the five contracts + unit tests with mocked stubs
+packages/ledger/src/wire.ts                wire format shared by chaincode and client: error codes, transient terms, JSON
+chaincode/corridor/                        the contracts wrapped with fabric-contract-api, tested on a mocked stub (done)
 network/                                   phase 8: 4-org network config, collections, deploy scripts
 ```
 
@@ -297,22 +302,45 @@ Read from [github.com/npci/drunix](https://github.com/npci/drunix) (main, commit
   and the TypeScript client sample uses `@hyperledger/fabric-gateway ^1.10`. Both match what we planned, so the
   contract code and the `Ledger` interface do not change.
 
-What this means on this machine (Apple silicon, Docker Desktop with **4 GB** of memory, macOS bash 3.2):
+What this means on this machine (checked 16 Nov 2026: Apple silicon, 8 GB RAM, Docker Desktop with 6 GB
+and Rosetta enabled, about 15 GB free disk):
 
-1. **Prerequisites are Linux-first.** The README lists Linux, and the scripts need **bash 4+** (`brew install bash`)
-   and Go to build the CLI binaries.
-2. **Image architecture is unconfirmed.** We could not confirm that the `npcioss/*` images publish an `arm64`
-   build. If they are `amd64` only, they run under emulation: slow, but usually workable.
-3. **Memory.** Two orgs × (lite peer + committing peer + vscc) + orderer + YugabyteDB + KeyDB is heavy for 4 GB.
-   Our design needs **4 orgs**. Plan: raise Docker's memory to 8 GB or more, or run the four orgs as
-   "2 peer orgs + 2 orgs added with the addOrg pattern".
+1. **Prerequisites are Linux-first.** The scripts need bash 4+ and Go. Rather than install them on macOS, we
+   run the scripts from a small Linux tools container (bash, Go, make) that talks to Docker Desktop.
+2. **The images are `amd64` only.** Docker Hub lists a single `amd64` image for each of `drunix-peer`,
+   `drunix-orderer` and `drunix-vscc` `1.0.0`. They run under Rosetta (checked: an `amd64` container runs). If
+   emulation proves unstable, the fallback is building `arm64` images from the DRUNIX source.
+3. **Memory.** The host has 8 GB in total, so Docker gets about 6 GB. Two orgs × (lite peer + committing peer +
+   vscc) + orderer + YugabyteDB + KeyDB is already heavy, and we need **4 orgs**. Plan: one peer per org, one
+   Raft orderer, and the fallback below if YugabyteDB does not fit.
 4. **Fallback (allowed by CLAUDE.md):** if YugabyteDB, KeyDB or the lite peers do not come up locally, run a
    plain Fabric v2.5 test network with the same chaincode. DRUNIX is backwards compatible, so nothing in our code
    changes.
 
-Phase 8 steps: package `chaincode/corridor` (phase 7, bundling `packages/ledger/src/contracts.ts`); extend the
-test network to the four MSPs in §3; deploy with the `pvpTerms` collection config and the `execute` endorsement
-policy; implement `FabricLedger` (the `Ledger` interface over the Gateway); switch with `LEDGER=drunix`.
+Phase 8 steps: extend the test network to the four MSPs in §3; deploy `chaincode/corridor/dist` (built by
+`pnpm --filter @corridor/chaincode build`) with `collections_config.json` and the default `MAJORITY` policy;
+implement `FabricLedger` (the `Ledger` interface over the Gateway, using `toWire`, `parseLedgerError` and
+`decodeResult` from `wire.ts`); pass it to `createDemoEnv` through its `ledger` option; switch with `LEDGER=drunix`.
+
+### How the chaincode runs the shared contracts
+
+The contracts in `packages/ledger/src/contracts.ts` are synchronous; Fabric's `getState` is asynchronous.
+`chaincode/corridor/src/stub-tx.ts` runs a contract against a cache of keys already read. When the contract
+asks for a key it has not seen, the run stops, the key is fetched from the stub, and the contract runs again
+from the start. Contracts are deterministic, so the final run sees exactly what a synchronous run would, and
+only its writes reach the stub. Every endorsing peer does the same, so their read-write sets match.
+
+Evidence that the chaincode and the fake ledger are the same system:
+
+- `chaincode/corridor/src/chaincode.test.ts` runs one script on both and compares results, world state,
+  private data and events **byte for byte**. It also tests the boundary checks (raw IECs are refused as holder
+  ids, extra fields in private terms are refused), the key-level policies, and that a refused endorsement or a
+  failed contract commits nothing.
+- `apps/api/src/workflow/chaincode.test.ts` runs **all six scenarios** through the workflow engine on the
+  chaincode. Every audit event hash matches the fake-ledger run, and each chain verifies against the anchor the
+  chaincode stored.
+- `pnpm --filter @corridor/chaincode build` bundles the chaincode, loads it with fabric-shim's own bootstrap
+  and checks all 21 transactions. The bundle also installs and loads in `hyperledger/fabric-nodeenv:2.5`.
 
 ## 8. What is simulated and what is real
 
