@@ -12,9 +12,9 @@ This document covers three things:
 2. How the **shared ledger** is organised across the **four organisations** on the DRUNIX network.
 3. How the **people** who use CorridorOS (exporter, bank ops, auditor) map onto ledger identities.
 
-> Status: the orchestrator, both route adapters (quote side), the compliance gate, the optimizer and the
-> exporter compare screen exist and are tested. The ledger fake (phase 4), chaincode (phase 7) and network
-> (phase 8) are designed here and not built yet. See [PLAN.md](PLAN.md).
+> Status: everything described here is built and tested: the orchestrator, both routes, the in-memory
+> ledger, the chaincode, the web app and the local 4-org DRUNIX network (`LEDGER=drunix`). See
+> [PLAN.md](PLAN.md).
 
 ## 1. System overview
 
