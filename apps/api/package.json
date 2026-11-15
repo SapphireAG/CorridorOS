@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Fastify REST API: invoices, compliance, quotes and decisions. The dashboard is one client of it.",
+  "description": "Fastify REST + SSE API and the event-sourced workflow engine. The dashboard is one client of it.",
   "scripts": {
     "dev": "tsx watch src/main.ts",
     "start": "tsx src/main.ts",
@@ -11,10 +11,15 @@
   },
   "dependencies": {
     "@corridor/core": "workspace:*",
+    "@corridor/ledger": "workspace:*",
     "@corridor/routes": "workspace:*",
     "@corridor/scenarios": "workspace:*",
     "fastify": "^5.6.0",
+    "pg": "^8.13.0",
     "zod": "^3.25.76"
   },
-  "devDependencies": { "tsx": "^4.20.0" }
+  "devDependencies": {
+    "@types/pg": "^8.11.0",
+    "tsx": "^4.20.0"
+  }
 }

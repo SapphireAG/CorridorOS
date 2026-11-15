@@ -1,5 +1,5 @@
-import { fixedClock, type Invoice } from '@corridor/core';
-import { getScenario, SCENARIOS, type Scenario } from '@corridor/scenarios';
+import type { Clock, Invoice } from '@corridor/core';
+import { getScenario, scenarioInvoiceId, SCENARIOS, type Scenario } from '@corridor/scenarios';
 
 export interface StoredInvoice {
   id: string;
@@ -10,17 +10,16 @@ export interface StoredInvoice {
 }
 
 /**
- * In-memory store for the prototype. Phase 5 replaces it with the Postgres event store;
- * the routes below only use this interface.
+ * The invoices known to the demo. What happens to each invoice is recorded in the workflow event store;
+ * this only holds the documents. The clock is the demo clock shared with the ledger.
  */
-export function createStore(defaultScenarioId: string) {
+export function createStore(defaultScenarioId: string, clock: Clock & { set(iso: string): void }) {
   const start = getScenario(defaultScenarioId) ?? SCENARIOS[0]!;
-  const clock = fixedClock(start.clock);
   const invoices = new Map<string, StoredInvoice>();
   let activeScenarioId = start.id;
 
   const fromScenario = (s: Scenario): StoredInvoice => ({
-    id: `inv_${s.letter}_${s.invoice.invoiceNumber.replace(/[^A-Za-z0-9]/g, '').toLowerCase()}`,
+    id: scenarioInvoiceId(s),
     scenarioId: s.id,
     invoice: s.invoice,
     asOf: s.clock,

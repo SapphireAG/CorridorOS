@@ -1,8 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from './app';
 
 describe('api', () => {
-  const app = buildApp({ defaultScenario: 'a-friday-evening' });
+  let app: Awaited<ReturnType<typeof buildApp>>;
+  beforeAll(async () => {
+    app = await buildApp({ defaultScenario: 'a-friday-evening' });
+  });
 
   it('lists the six seeded invoices', async () => {
     const r = await app.inject({ method: 'GET', url: '/api/invoices' });
