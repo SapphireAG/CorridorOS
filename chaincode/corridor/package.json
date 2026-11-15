@@ -1,0 +1,24 @@
+{
+  "name": "@corridor/chaincode",
+  "version": "0.1.0",
+  "private": true,
+  "exports": {
+    ".": "./src/index.ts",
+    "./testing": "./src/testing.ts"
+  },
+  "description": "The corridor chaincode: the five contracts from @corridor/ledger wrapped with fabric-contract-api.",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "@corridor/core": "workspace:*",
+    "@corridor/ledger": "workspace:*",
+    "fabric-contract-api": "~2.5",
+    "fabric-shim": "~2.5",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}

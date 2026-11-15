@@ -1,0 +1,11 @@
+[
+  {
+    "name": "pvpTerms",
+    "policy": "OR('ADBankINMSP.member','BuyerBankSGMSP.member','FXProviderMSP.member','AuditorMSP.member')",
+    "requiredPeerCount": 0,
+    "maxPeerCount": 2,
+    "blockToLive": 0,
+    "memberOnlyRead": true,
+    "memberOnlyWrite": true
+  }
+]

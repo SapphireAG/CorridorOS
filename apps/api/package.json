@@ -19,6 +19,7 @@
     "zod": "^3.25.76"
   },
   "devDependencies": {
+    "@corridor/chaincode": "workspace:*",
     "@types/pg": "^8.11.0",
     "tsx": "^4.20.0"
   }
