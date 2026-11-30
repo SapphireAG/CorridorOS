@@ -13,3 +13,4 @@ network/**/*.pem
 network/**/*_sk
 *.block
 *.tx
+.venv/
