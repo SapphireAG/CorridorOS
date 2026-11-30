@@ -13,7 +13,7 @@
     "typecheck": "pnpm -r --parallel typecheck",
     "lint": "eslint .",
     "dev": "pnpm --parallel --filter @corridor/api --filter @corridor/web dev",
-    "demo": "DEMO_SCENARIO=a-friday-evening pnpm dev",
+    "demo": "pnpm dev",
     "network:up": "node network/network.mjs up",
     "network:down": "node network/network.mjs down",
     "network:status": "node network/network.mjs status"
