@@ -143,9 +143,13 @@ packages/ledger     The five contracts, an in-memory ledger that runs them, the 
 packages/scenarios  Six seeded scenarios with fixed clocks and a seeded ledger
 chaincode/corridor  The same contracts as Fabric chaincode (fabric-contract-api), tested on a mocked stub
 network/            Local 4-org DRUNIX network: compose, channel config, ccaas builder, deploy scripts
-docs/               ARCHITECTURE.md, DATA.md (why each simulated number), PLAN.md
+docs/               ARCHITECTURE.md, DATA.md (why each simulated number), PLAN.md, DECISIONS.md
 ```
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how the rails, the shared ledger and the smart contracts
-fit together, [docs/DATA.md](docs/DATA.md) for where every simulated number comes from, and
-[docs/PLAN.md](docs/PLAN.md) for progress.
+fit together, [docs/DATA.md](docs/DATA.md) for where every simulated number comes from,
+[docs/PLAN.md](docs/PLAN.md) for progress, and [docs/DECISIONS.md](docs/DECISIONS.md) for every decision and the ones still open.
+
+## License
+
+Apache-2.0. See [LICENSE](LICENSE).
