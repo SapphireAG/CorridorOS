@@ -75,4 +75,17 @@ describe('api', () => {
     await app.inject({ method: 'POST', url: '/api/demo/reset' });
     expect((await app.inject({ method: 'GET', url: '/api/invoices/inv_a_ktx20260142/workflow' })).json().events).toHaveLength(0);
   });
+  it('reports the demo metrics: cost and time per route, short payments caught, audits verified', async () => {
+    await app.inject({ method: 'POST', url: '/api/demo/reset' });
+    for (const id of ['inv_a_ktx20260142', 'inv_e_dlw052677']) {
+      await app.inject({ method: 'POST', url: `/api/invoices/${id}/confirm`, payload: { wait: true } });
+    }
+    const m = (await app.inject({ method: 'GET', url: '/api/metrics' })).json();
+    const byId = Object.fromEntries(m.routes.map((r: { routeId: string }) => [r.routeId, r]));
+    expect(byId.correspondent.recommended).toBeGreaterThanOrEqual(1);
+    expect(byId.tokenized.recommended).toBeGreaterThanOrEqual(1);
+    expect(Number(byId.tokenized.avgHoursToInr)).toBeLessThan(Number(byId.correspondent.avgHoursToInr));
+    expect(m.reconciliation).toEqual({ reconciled: 2, creditsBelowQuote: 1, shortFlagged: 1 });
+    expect(m.audit).toEqual({ completed: 2, verified: 2 });
+  });
 });

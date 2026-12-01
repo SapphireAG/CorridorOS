@@ -8,6 +8,8 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
 const config: NextConfig = {
   outputFileTracingRoot: ROOT,
+  // No floating dev-tools button: the dashboard is projected during the pitch.
+  devIndicators: false,
   transpilePackages: ['@corridor/core'],
   // The browser talks to the API through the same origin; banks would call the API directly.
   async rewrites() {

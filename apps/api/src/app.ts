@@ -1,4 +1,4 @@
-import { invoiceHash, InvoiceSchema, optimize, PROFILES, verifyAgainstAnchor, type ComplianceResult } from '@corridor/core';
+import { Dec, invoiceHash, InvoiceSchema, optimize, PROFILES, verifyAgainstAnchor, type ComplianceResult } from '@corridor/core';
 import { quoteAll } from '@corridor/routes';
 import { createDemoEnv, getScenario, SCENARIOS, SEED_MARKET, workflowIdFor, type DemoEnv, type DemoEnvOptions } from '@corridor/scenarios';
 import Fastify from 'fastify';
@@ -272,6 +272,62 @@ export async function buildApp(opts: AppOptions) {
   });
 
   app.get('/api/ledger/transactions', async () => (await env.client.committed()).slice().reverse());
+
+  /**
+   * The four numbers the demo must show, computed from the same quotes, events and anchors the
+   * screens use: all-in cost and time to INR per route, short payments caught, audit chains verified.
+   */
+  app.get('/api/metrics', async () => {
+    const perRoute = new Map<string, { label: string; quoted: number; wins: number; bps: Dec[]; hours: Dec[] }>();
+    let reconciled = 0;
+    let creditsBelowQuote = 0;
+    let shortFlagged = 0;
+    let completed = 0;
+    let verified = 0;
+    for (const si of store.list()) {
+      const ctx = await contextFor(si);
+      const candidates = await quoteAll(env.adaptersFor(scenarioOf(si)), ctx);
+      const decision = optimize(candidates, 'balanced', ctx.now);
+      for (const c of candidates) {
+        const r = perRoute.get(c.routeId) ?? { label: c.routeLabel, quoted: 0, wins: 0, bps: [], hours: [] };
+        perRoute.set(c.routeId, r);
+        if (!c.eligible || !c.quote) continue;
+        r.quoted += 1;
+        if (decision.recommended === c.routeId) r.wins += 1;
+        r.bps.push(new Dec(c.quote.allInCostBps));
+        r.hours.push(new Dec(Date.parse(c.quote.etaAt) - Date.parse(si.asOf)).div(3_600_000));
+      }
+
+      const wf = workflowIdFor(si.id);
+      const log = await events.list(wf);
+      const rec = log.find((e) => e.type === 'RECONCILED')?.payload as { status?: string; difference?: { minor: bigint | string } } | undefined;
+      if (rec) {
+        reconciled += 1;
+        if (rec.difference && BigInt(rec.difference.minor) < 0n) creditsBelowQuote += 1;
+        if (rec.status === 'short_payment') shortFlagged += 1;
+      }
+      if (log.at(-1)?.type === 'AUDITED') {
+        completed += 1;
+        const anchor = await env.client.latestAnchor(wf);
+        if (verifyAgainstAnchor(log, anchor ? { seq: anchor.seq, headHash: anchor.headHash } : undefined).ok) verified += 1;
+      }
+    }
+    const mean = (xs: Dec[]) => (xs.length ? xs.reduce((a, b) => a.plus(b), new Dec(0)).div(xs.length).toFixed(1) : null);
+    return {
+      profile: 'balanced',
+      routes: [...perRoute.entries()].map(([routeId, r]) => ({
+        routeId,
+        routeLabel: r.label,
+        quoted: r.quoted,
+        recommended: r.wins,
+        avgAllInCostBps: mean(r.bps),
+        avgHoursToInr: mean(r.hours),
+      })),
+      reconciliation: { reconciled, creditsBelowQuote, shortFlagged },
+      audit: { completed, verified },
+      simulated: true,
+    };
+  });
 
   /** Bank operations desk: compliance queue, in-flight settlements, liquidity and limits, exceptions. */
   app.get('/api/bank/overview', async () => {

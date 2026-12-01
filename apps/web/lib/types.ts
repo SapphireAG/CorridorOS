@@ -95,3 +95,19 @@ export interface BankOverview {
   ledger: Array<{ txId: string; blockNumber: number; fn: string; submitter: string; endorsedBy: string[]; committedAt: string }>;
   ledgerKind: 'fake' | 'chaincode-mock' | 'drunix';
 }
+
+/** GET /api/metrics: the four numbers the demo must show. */
+export interface DemoMetrics {
+  profile: Profile;
+  routes: Array<{
+    routeId: string;
+    routeLabel: string;
+    quoted: number;
+    recommended: number;
+    avgAllInCostBps: string | null;
+    avgHoursToInr: string | null;
+  }>;
+  reconciliation: { reconciled: number; creditsBelowQuote: number; shortFlagged: number };
+  audit: { completed: number; verified: number };
+  simulated: true;
+}

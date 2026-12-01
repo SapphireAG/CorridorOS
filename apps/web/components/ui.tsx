@@ -30,12 +30,12 @@ const STATUS: Record<string, { label: string; cls: string }> = {
 
 export function StatusChip({ status }: { status: string }) {
   const s = STATUS[status] ?? { label: status, cls: 'bg-slate-100 text-slate-700' };
-  return <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${s.cls}`}>{s.label}</span>;
+  return <span className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium ${s.cls}`}>{s.label}</span>;
 }
 
 export function ScenarioChip({ letter }: { letter: string }) {
   return (
-    <span className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-line bg-white text-xs font-semibold text-muted">
+    <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-line bg-white text-xs font-semibold text-muted">
       {letter}
     </span>
   );

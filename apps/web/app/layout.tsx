@@ -14,7 +14,8 @@ export const metadata: Metadata = {
 export const dynamic = 'force-dynamic';
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
-  const clock = await api.clock().catch(() => null);
+  const [clock, health] = await Promise.all([api.clock().catch(() => null), api.health().catch(() => null)]);
+  const ledger = health?.ledger === 'drunix' ? 'DRUNIX network, 4 orgs' : health ? 'In-memory ledger' : null;
   return (
     <html lang="en" suppressHydrationWarning>
       <body className="min-h-screen font-sans antialiased">
@@ -29,7 +30,18 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
               <span className="hidden text-xs text-muted sm:inline">Singapore to India export payments</span>
             </Link>
             <RoleNav />
-            <DemoClock globalNow={clock?.now ?? null} />
+            <div className="flex items-center gap-4">
+              {ledger ? (
+                <span
+                  title="Which ledger the tokenized route and the audit anchors run on (LEDGER=fake or LEDGER=drunix)"
+                  className="hidden items-center gap-1.5 rounded-full border border-line px-2.5 py-1 text-xs text-muted md:inline-flex"
+                >
+                  <span aria-hidden className={`h-1.5 w-1.5 rounded-full ${health?.ledger === 'drunix' ? 'bg-pass' : 'bg-accent'}`} />
+                  {ledger}
+                </span>
+              ) : null}
+              <DemoClock globalNow={clock?.now ?? null} />
+            </div>
           </div>
         </header>
         <main className="mx-auto max-w-7xl px-6 py-8">{children}</main>
