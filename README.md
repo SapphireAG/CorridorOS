@@ -13,6 +13,8 @@ Citi (CHL-7007), team BigYahus.
 > Prototype on synthetic data. Fees, FX rates and holiday calendars are illustrative. No real money, no
 > crypto, no stablecoins: tokens are permissioned tokenized bank deposits.
 
+![Compare screen: two routes side by side, net INR landed, recommendation and reason](docs/img/compare.png)
+
 The exporter sees net INR landed and the landing time per route before committing. Bank operations sees the
 compliance queue, in-flight settlements, liquidity and exceptions. The auditor recomputes any payment's hash
 chain and checks it against the anchor on the shared ledger.
@@ -78,7 +80,9 @@ pnpm test        # unit + scenario tests, no network needed
 pnpm demo        # API on :4000, dashboard on http://localhost:3000, scenario a loaded
 ```
 
-Open an invoice, press **Confirm** and watch the timeline update live. **Bank operations** shows liquidity,
+The invoices page opens with a scorecard of the four demo metrics: all-in cost and time until INR lands per
+route, short payments caught and audit records verified (`GET /api/metrics`). Open an invoice, press
+**Confirm** and watch the timeline update live. **Bank operations** shows liquidity,
 exceptions and the ledger feed. **Auditor** recomputes a payment's hash chain in the browser and checks it
 against the on-ledger anchor. **Reset demo** starts over.
 
@@ -143,8 +147,12 @@ packages/ledger     The five contracts, an in-memory ledger that runs them, the 
 packages/scenarios  Six seeded scenarios with fixed clocks and a seeded ledger
 chaincode/corridor  The same contracts as Fabric chaincode (fabric-contract-api), tested on a mocked stub
 network/            Local 4-org DRUNIX network: compose, channel config, ccaas builder, deploy scripts
-docs/               ARCHITECTURE.md, DATA.md (why each simulated number), PLAN.md
+docs/               ARCHITECTURE.md, DATA.md (why each simulated number), PLAN.md, DEMO.md, PITCH.md
 ```
+
+The live demo click path is in [docs/DEMO.md](docs/DEMO.md); the pitch structure, talking points and an honest
+"what works, what does not" list are in [docs/PITCH.md](docs/PITCH.md), with the submission deck in
+[docs/pitch/](docs/pitch/).
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how the rails, the shared ledger and the smart contracts
 fit together, [docs/DATA.md](docs/DATA.md) for where every simulated number comes from, and

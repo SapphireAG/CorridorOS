@@ -13,11 +13,11 @@ Build order follows CLAUDE.md. Each phase ends with passing tests and a commit.
 | 7 | chaincode: five contracts, mocked-stub tests | Done: `chaincode/corridor` wraps the shared contracts; byte-for-byte parity with the fake, all six scenarios run on it; bundle loads in `fabric-nodeenv:2.5` |
 | 8 | network: 4-org DRUNIX/Fabric, `LEDGER=drunix` | Done: 4 orgs on `npcioss/drunix-*` images, chaincode as a service, `FabricLedger`; all six scenarios pass on the network (ARCHITECTURE §7) |
 | 9 | web: exporter view, auditor verify, bank view | Done: compare, confirm, live timeline, settled + realisation record, auditor Verify with tamper demo, bank desk |
-| 10 | Demo hardening: `pnpm demo`, reset, recorded video | `pnpm demo` and reset work; README screenshot, `docs/DEMO.md`, video and LICENSE to do |
+| 10 | Demo hardening: `pnpm demo`, reset, recorded video | `pnpm demo`, reset, README screenshot, `docs/DEMO.md`, `docs/PITCH.md`, metrics scorecard and Lean Canvas deck done; video and LICENSE to do |
 
 ## Next steps, in order
 
-1. `docs/DEMO.md` click path, README screenshot and Mermaid diagram refresh, recorded fallback video.
+1. Record the fallback video along the `docs/DEMO.md` click path and add its link there.
 2. LICENSE (the team chooses; DRUNIX itself is Apache-2.0).
 3. Bank-ops "approve once" compliance action (a review state for fuzzy sanctions hits), if time allows.
 
