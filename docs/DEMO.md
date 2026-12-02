@@ -15,6 +15,8 @@ pnpm demo                 # API on :4000, dashboard on http://localhost:3000, de
 - Optional, for the ledger slide: run `pnpm network:up` beforehand and start with `LEDGER=drunix pnpm dev`
   instead. The header badge then reads "DRUNIX network, 4 orgs". Rehearse on the in-memory ledger first: the
   screens and scenarios are identical, and the demo must never depend on Docker.
+- Tip: with two browser windows side by side (Exporter left, Bank operations right), confirming scenario d shows the
+  in-flight row, the fallback exception and the new ledger blocks appear on the bank desk without a reload.
 - Keep the recorded fallback video open in a second tab (link below) in case the laptop or projector fails.
 
 ## The click path
@@ -28,7 +30,7 @@ pnpm demo                 # API on :4000, dashboard on http://localhost:3000, de
 | 5 | 2:15 | **Invoice c, Compare** | Open PPC/EXP/2026/311 | "Compliance is a gate, not a score. No buyer attestation on the ledger, so the tokenized route is removed and shown greyed out with the reason." |
 | 6 | 2:45 | **Invoice d** | Press **Confirm and pay via Tokenized**. Watch the live timeline | "The FX provider's peer refuses to endorse. Both legs or neither: nothing moved. The workflow re-quotes and settles on correspondent automatically." |
 | 7 | 3:45 | **Invoice e** | Confirm. When it lands, open step 3 **Settled and reconciled** | "USD via New York over Thanksgiving. Rs 2,081 short. Reconciliation catches it and names the bank: an unadvertised USD 25 deduction." Press **Download realisation record**. |
-| 8 | 4:30 | **Bank operations** | Scroll: exceptions, compliance queue, ledger feed | "The bank sees the fallback and the short payment as exceptions, and every ledger transaction with who endorsed it." |
+| 8 | 4:30 | **Bank operations** | Scroll: exceptions, compliance queue, ledger feed. The desk is live (green "Live" dot): it refreshes every 2 seconds and highlights new ledger transactions | "The bank sees the fallback and the short payment as exceptions, and every ledger transaction with who endorsed it, as it commits." |
 | 9 | 5:00 | **Auditor** | Select KTX-2026-0151, press **Verify** (PASS). Tick **tamper**, press **Verify** (FAIL) | "The auditor recomputes the hash chain in the browser and checks it against the anchor on the shared ledger. Edit one event and it fails." |
 | 10 | 5:45 | **Invoices** | Back to the scorecard | "Short payments caught 1 of 1, audits verified 2 of 2. That is the loop: quote, decide, settle, prove." |
 

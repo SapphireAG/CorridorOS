@@ -390,7 +390,7 @@ export async function buildApp(opts: AppOptions) {
             (log.find((e) => e.type === (k === 'SHORT_PAYMENT' ? 'RECONCILED' : k))?.payload as { explanation?: string[] } | undefined)?.explanation?.[0] ?? '',
         }));
       }),
-      ledger: (await env.client.committed()).slice(-12).reverse(),
+      ledger: (await env.client.committed()).slice(-15).reverse(),
       ledgerKind: env.ledger.kind,
     };
   });

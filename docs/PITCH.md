@@ -112,8 +112,8 @@ better for that invoice, including the old one."
 - Live timeline over server-sent events, including the fallback.
 - Reconciliation with per-bank deductions and the downloadable realisation record.
 - Auditor verification with an on-screen tamper demo.
-- Bank operations desk: compliance queue with on-chain attestations, in-flight settlements, liquidity and
-  limits, exceptions, ledger feed with endorsers per transaction.
+- Bank operations desk, live (refreshes every 2 seconds): compliance queue with on-chain attestations,
+  in-flight settlements, liquidity and limits, exceptions, ledger feed with endorsers per transaction.
 - Scorecard on the invoices page with the four demo metrics (`GET /api/metrics`).
 - Event store in memory or PostgreSQL; CI with lint, typecheck and tests.
 
