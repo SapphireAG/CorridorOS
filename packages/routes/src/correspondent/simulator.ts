@@ -189,6 +189,7 @@ export function createCorrespondentAdapter(opts: CorrespondentOptions = {}): Rou
         createdAt: ctx.now.toISOString(),
         expiresAt: addMinutes(ctx.now, c.quoteValidityMinutes).toISOString(),
         send,
+        payerDebit: send,
         midRate: mid,
         appliedRate,
         spreadBps: c.fxSpreadBps,

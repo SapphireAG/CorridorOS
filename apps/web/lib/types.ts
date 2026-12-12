@@ -1,4 +1,4 @@
-import type { ComplianceResult, Decision, Invoice, Profile, RouteCandidate } from '@corridor/core';
+import type { AnchorVerification, ComplianceResult, Decision, FeeLine, Invoice, Profile, RouteCandidate, RouteId } from '@corridor/core';
 
 /** What crosses the wire: every bigint becomes a decimal string. */
 export type Wire<T> = T extends bigint
@@ -70,6 +70,20 @@ export interface WorkflowResponse {
   state: string | null;
   running: boolean;
   events: WorkflowEvent[];
+  paymentRequest: PaymentRequestView | null;
+}
+
+export interface PaymentRequestView {
+  id: string;
+  status: 'pending' | 'approved' | 'expired' | 'review_required';
+  routeId: RouteId;
+  routeLabel: string;
+  profile: Profile;
+  debit: MoneyWire;
+  requestedAt: string;
+  expiresAt: string;
+  approvedAt: string | null;
+  reviewReason: string | null;
 }
 
 export interface AuditResponse {
@@ -94,4 +108,53 @@ export interface BankOverview {
   exceptions: Array<{ invoiceId: string; invoiceNumber: string; kind: string; label: string; at: string; detail: string }>;
   ledger: Array<{ txId: string; blockNumber: number; fn: string; submitter: string; endorsedBy: string[]; committedAt: string }>;
   ledgerKind: 'fake' | 'chaincode-mock' | 'drunix';
+}
+
+export interface BankPaymentRow {
+    workflowId: string;
+    invoiceId: string | null;
+    invoiceNumber: string;
+    instructionAmount: MoneyWire | null;
+    state: string;
+    activityAt: string;
+    selectedRoute: RouteId | null;
+    finalRoute: RouteId | null;
+    settlementReference: string | null;
+    expected: MoneyWire | null;
+    credited: MoneyWire | null;
+    paidAt: string | null;
+    valueDate: string | null;
+    payoutReference: string | null;
+    payoutInPeriod: boolean;
+    reconciliation: string | null;
+    shortfall: MoneyWire | null;
+    fallbacks: number;
+    duplicateRejected: boolean;
+    buyerAuthorization: { requestId: string; buyerName: string; approvedAt: string; debit: MoneyWire } | null;
+}
+
+export interface BankAuditReport {
+  period: { month: number; year: number; timezone: string; startAt: string; endAt: string };
+  totals: {
+    payouts: number;
+    credited: MoneyWire;
+    matched: number;
+    shortCredits: number;
+    shortfall: MoneyWire;
+    fallbacks: number;
+    duplicateRejections: number;
+    verified: number;
+    verificationDenominator: number;
+  };
+  rows: Array<BankPaymentRow & { verification: 'verified' | 'partly_anchored' | 'no_anchor' | 'failed' }>;
+}
+
+export interface PaymentEvidence {
+  payment: BankPaymentRow;
+  exporter: string | null;
+  buyer: string | null;
+  anchor: AuditResponse['anchor'];
+  verification: AnchorVerification;
+  unexpectedDeductions: Wire<FeeLine>[];
+  history: Array<{ seq: number; action: string; actor: string; at: string; hash: string; reference: string | null }>;
 }

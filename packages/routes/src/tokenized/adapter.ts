@@ -160,6 +160,7 @@ export function createTokenizedAdapter(opts: TokenizedOptions = {}): RouteAdapte
         createdAt: ctx.now.toISOString(),
         expiresAt: new Date(ctx.now.getTime() + cfg.quoteValiditySeconds * 1000).toISOString(),
         send,
+        payerDebit: convertible,
         midRate: mid,
         appliedRate,
         spreadBps: cfg.fxSpreadBps,
@@ -187,7 +188,6 @@ export function createTokenizedAdapter(opts: TokenizedOptions = {}): RouteAdapte
       if (!opts.ledger) {
         return { ok: false, code: 'LEDGER_UNAVAILABLE', message: 'No ledger configured for the tokenized route' };
       }
-      const { convertible } = amounts(ctx, cfg);
       const r = await opts.ledger.settlePvp({
         settlementId: deterministicId('pvp', [quote.quoteId]),
         invoiceHash: opts.invoiceHash?.(ctx) ?? ctx.invoiceId,
@@ -195,7 +195,7 @@ export function createTokenizedAdapter(opts: TokenizedOptions = {}): RouteAdapte
         payeeBank: ctx.invoice.exporter.bankBic,
         buyerId: ctx.invoice.buyer.id,
         exporterId: ctx.invoice.exporter.iec,
-        tsgdMinor: convertible.minor,
+        tsgdMinor: quote.payerDebit.minor,
         tinrMinor: quote.netInr.minor,
         rate: quote.appliedRate,
         expiresAt: quote.expiresAt,

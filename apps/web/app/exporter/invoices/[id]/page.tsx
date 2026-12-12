@@ -47,7 +47,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
         </div>
       </header>
 
-      <InvoiceWorkflow invoiceId={inv.id} quotes={quotes} initialEvents={wf?.events ?? []} />
+      <InvoiceWorkflow key={inv.id} invoiceId={inv.id} quotes={quotes} workflow={wf} directDemo={inv.scenario !== null} />
 
       <CompliancePanel c={inv.compliance} invoiceHash={inv.invoiceHash} />
     </div>

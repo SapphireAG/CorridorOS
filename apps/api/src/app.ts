@@ -1,10 +1,12 @@
-import { invoiceHash, InvoiceSchema, optimize, PROFILES, verifyAgainstAnchor, type ComplianceResult } from '@corridor/core';
+import { invoiceHash, InvoiceSchema, optimize, PROFILES, toZoned, verifyAgainstAnchor, type Clock, type ComplianceResult } from '@corridor/core';
 import { quoteAll } from '@corridor/routes';
 import { createDemoEnv, getScenario, SCENARIOS, SEED_MARKET, workflowIdFor, type DemoEnv, type DemoEnvOptions } from '@corridor/scenarios';
-import Fastify from 'fastify';
+import Fastify, { type FastifyReply } from 'fastify';
 import { z } from 'zod';
+import { auditPeriod, bankAuditCsv, buildBankAuditReport, paymentEvidence } from './bank-audit';
+import { authorizationOf, checkPaymentQuote, PaymentRequests, requestStatus, requestView } from './payment-requests';
 import { createStore, type Store, type StoredInvoice } from './store';
-import { runWorkflow } from './workflow/engine';
+import { runWorkflow, type WorkflowRequest } from './workflow/engine';
 import { isTerminal, type WorkflowState } from './workflow/states';
 import { MemoryEventStore, type EventStore, type StoredEvent } from './workflow/store';
 
@@ -13,11 +15,21 @@ const replacer = (_k: string, v: unknown) => (typeof v === 'bigint' ? v.toString
 const json = (v: unknown) => JSON.stringify(v, replacer);
 
 const QuoteQuery = z.object({ profile: z.enum(PROFILES).default('balanced') });
+const RouteId = z.enum(['correspondent', 'tokenized']);
 const ConfirmBody = z.object({
   profile: z.enum(PROFILES).default('balanced'),
-  routeId: z.enum(['correspondent', 'tokenized']).optional(),
+  routeId: RouteId.optional(),
   /** Wait for the workflow to finish before replying (tests and scripts). */
   wait: z.boolean().default(false),
+});
+const RequestBody = QuoteQuery.extend({ routeId: RouteId, replace: z.boolean().default(false) });
+const BuyerToken = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
+const BuyerLookup = z.object({ token: BuyerToken });
+const BuyerApprove = BuyerLookup.extend({ wait: z.boolean().default(false) });
+const BankAuditQuery = z.object({
+  month: z.coerce.number().int().min(1).max(12).optional(),
+  year: z.coerce.number().int().min(1900).max(9998).optional(),
+  format: z.enum(['json', 'csv']).default('json'),
 });
 
 export interface AppOptions {
@@ -31,9 +43,12 @@ export interface AppOptions {
   ledger?: DemoEnvOptions['ledger'];
   /** Called on start and on every reset: a fresh namespace for ledger ids on a persistent network. */
   namespace?: () => string | undefined;
+  /** Wall time for approval links, independent of scenario playback. */
+  requestClock?: Clock;
 }
 
 const notFound = (id: string) => ({ ok: false, code: 'INVOICE_NOT_FOUND', message: `No invoice ${id}` });
+const requestNotFound = { ok: false, code: 'REQUEST_NOT_FOUND', message: 'This payment link is no longer available.' };
 
 export async function buildApp(opts: AppOptions) {
   const app = Fastify({ logger: opts.logger ?? false });
@@ -45,26 +60,68 @@ export async function buildApp(opts: AppOptions) {
   const envOptions = (): DemoEnvOptions => ({ ledger: opts.ledger, namespace: opts.namespace?.() });
   let env: DemoEnv = await createDemoEnv(start.clock, envOptions());
   let store: Store = createStore(start.id, env.clock);
+  let requests = new PaymentRequests();
+  const requestClock = opts.requestClock ?? { now: () => new Date() };
   const running = new Map<string, Promise<StoredEvent[]>>();
+  const invoiceActions = new Map<string, Promise<unknown>>();
+  let resetting = false;
 
   async function resetDemo() {
+    await Promise.allSettled(invoiceActions.values());
     await Promise.allSettled(running.values());
-    running.clear();
     await events.reset();
     env = await createDemoEnv(start.clock, envOptions());
     store = createStore(start.id, env.clock);
+    requests = new PaymentRequests();
+  }
+
+  // Serialize request creation, approval and workflow claims for the same invoice.
+  async function withInvoiceAction(id: string, reply: FastifyReply, action: (si: StoredInvoice) => Promise<unknown>) {
+    if (resetting) return reply.code(503).send({ ok: false, code: 'DEMO_RESETTING', message: 'The demo is resetting. Try again shortly.' });
+    const previous = invoiceActions.get(id);
+    const next = Promise.resolve(previous).catch(() => undefined).then(async () => {
+      const si = store.get(id);
+      return si ? action(si) : reply.code(404).send(notFound(id));
+    });
+    invoiceActions.set(id, next);
+    try {
+      return await next;
+    } finally {
+      if (invoiceActions.get(id) === next) invoiceActions.delete(id);
+    }
   }
 
   const contextFor = (si: StoredInvoice) => env.contextFor(si.id, si.invoice, new Date(si.asOf));
   const scenarioOf = (si: StoredInvoice) => (si.scenarioId ? getScenario(si.scenarioId) : undefined);
+  const candidatesFor = async (si: StoredInvoice) => quoteAll(env.adaptersFor(scenarioOf(si)), await contextFor(si));
+  const paymentRequestFor = (id: string) => {
+    const request = requests.get(id);
+    return request ? requestView(request, requestClock.now()) : null;
+  };
   const workflowState = async (si: StoredInvoice): Promise<WorkflowState | null> =>
     ((await events.list(workflowIdFor(si.id))).at(-1)?.type as WorkflowState | undefined) ?? null;
+
+  function startWorkflow(si: StoredInvoice, selection: Pick<WorkflowRequest, 'routeId' | 'profile' | 'buyerAuthorization'>) {
+    const wf = workflowIdFor(si.id);
+    const pace = paceMs > 0 ? () => new Promise<void>((r) => setTimeout(r, paceMs)) : undefined;
+    const run = runWorkflow(
+      { env, store: events, pace },
+      { invoiceId: si.id, invoice: si.invoice, asOf: si.asOf, scenario: scenarioOf(si), ...selection },
+    ).finally(() => running.delete(wf));
+    run.catch((e) => app.log.error(e, `workflow ${wf} stopped`));
+    running.set(wf, run);
+    return run;
+  }
 
   /** The status chip: how the workflow ended (or where it is), otherwise what compliance says. */
   const statusOf = async (si: StoredInvoice, c: ComplianceResult): Promise<string> => {
     const log = await events.list(workflowIdFor(si.id));
     const last = log.at(-1)?.type;
-    if (!last) return c.passed ? 'QUOTED' : 'COMPLIANCE_FAILED';
+    if (!last) {
+      const status = paymentRequestFor(si.id)?.status;
+      if (status) return `BUYER_REQUEST_${status.toUpperCase()}`;
+      return c.passed ? 'QUOTED' : 'COMPLIANCE_FAILED';
+    }
     if (last !== 'AUDITED') return last;
     const outcome = log.find((e) => ['DUPLICATE_REJECTED', 'COMPLIANCE_FAILED', 'SETTLEMENT_FAILED'].includes(e.type));
     if (outcome) return outcome.type;
@@ -105,8 +162,14 @@ export async function buildApp(opts: AppOptions) {
   });
 
   app.post('/api/demo/reset', async () => {
-    await resetDemo();
-    return { ok: true, now: env.clock.now().toISOString() };
+    if (resetting) return { ok: false, code: 'DEMO_RESETTING' };
+    resetting = true;
+    try {
+      await resetDemo();
+      return { ok: true, now: env.clock.now().toISOString() };
+    } finally {
+      resetting = false;
+    }
   });
 
   // ------------------------------------------------------------------ invoices, compliance, quotes
@@ -148,29 +211,95 @@ export async function buildApp(opts: AppOptions) {
 
   // ------------------------------------------------------------------ workflow
 
+  app.post<{ Params: { id: string } }>('/api/invoices/:id/payment-request', async (req, reply) => {
+    const body = RequestBody.safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ ok: false, code: 'INVALID_REQUEST', message: 'Select a valid route and profile.' });
+    const { routeId, profile, replace } = body.data;
+    reply.header('cache-control', 'no-store');
+    return withInvoiceAction(req.params.id, reply, async (si) => {
+      const wf = workflowIdFor(si.id);
+      if (running.has(wf) || (await events.list(wf)).length) {
+        return reply.code(409).send({ ok: false, code: 'WORKFLOW_STARTED', message: 'This invoice already has a payment workflow.' });
+      }
+      const current = requests.get(si.id);
+      const currentStatus = current && requestStatus(current, requestClock.now());
+      if (currentStatus === 'approved' || (currentStatus === 'pending' && !replace)) {
+        return reply.code(409).send({ ok: false, code: 'REQUEST_EXISTS', message: 'This invoice already has a payment request.' });
+      }
+      const candidate = (await candidatesFor(si)).find((c) => c.routeId === routeId);
+      const quote = candidate?.quote;
+      if (!candidate?.eligible || !quote || quote.payerDebit.minor <= 0n || quote.netInr.minor <= 0n) {
+        const message = candidate?.reasons.join(' ') || 'Choose an eligible route with a positive debit and INR credit.';
+        return reply.code(409).send({ ok: false, code: 'ROUTE_UNAVAILABLE', message });
+      }
+      const now = requestClock.now();
+      const created = requests.create(si, profile, quote, now);
+      return reply.code(201).send({ paymentRequest: requestView(created.request, now), buyerPath: created.buyerPath });
+    });
+  });
+
+  app.post('/api/buyer-requests/lookup', async (req, reply) => {
+    reply.header('cache-control', 'no-store');
+    const body = BuyerLookup.safeParse(req.body);
+    const request = body.success ? requests.lookup(body.data.token) : undefined;
+    if (!request) return reply.code(404).send(requestNotFound);
+    const status = requestStatus(request, requestClock.now());
+    if (status !== 'pending') return { status };
+    return { status, invoiceNumber: request.invoiceNumber, exporter: request.exporterName, debit: request.debit, expiresAt: request.expiresAt };
+  });
+
+  app.post('/api/buyer-requests/approve', async (req, reply) => {
+    reply.header('cache-control', 'no-store');
+    const body = BuyerApprove.safeParse(req.body);
+    if (!body.success) return reply.code(404).send(requestNotFound);
+    const { token, wait } = body.data;
+    const initial = requests.lookup(token);
+    if (!initial) return reply.code(404).send(requestNotFound);
+    return withInvoiceAction(initial.invoiceId, reply, async (si) => {
+      const request = requests.lookup(token);
+      if (!request) return reply.code(404).send(requestNotFound);
+      const status = requestStatus(request, requestClock.now());
+      if (status === 'approved') {
+        if (wait) await running.get(workflowIdFor(si.id))?.catch(() => undefined);
+        return { status };
+      }
+      if (status === 'expired') return reply.code(410).send({ status });
+      if (status === 'review_required') return reply.code(409).send({ status });
+
+      const reason = checkPaymentQuote(request, si.invoice, await candidatesFor(si));
+      const now = requestClock.now();
+      if (requestStatus(request, now) === 'expired') return reply.code(410).send({ status: 'expired' });
+      if (reason) {
+        request.reviewReason = reason;
+        return reply.code(409).send({ status: 'review_required' });
+      }
+
+      const buyerAuthorization = authorizationOf(request, now);
+      request.approvedAt = buyerAuthorization.approvedAt;
+      const run = startWorkflow(si, { profile: request.profile, routeId: request.routeId, buyerAuthorization });
+      if (wait) await run.catch(() => undefined);
+      return reply.code(202).send({ status: 'approved' });
+    });
+  });
+
   app.post<{ Params: { id: string } }>('/api/invoices/:id/confirm', async (req, reply) => {
-    const si = store.get(req.params.id);
-    if (!si) return reply.code(404).send(notFound(req.params.id));
     const body = ConfirmBody.safeParse(req.body ?? {});
     if (!body.success) return reply.code(400).send({ ok: false, code: 'INVALID_REQUEST', message: 'Invalid confirm request', issues: body.error.issues });
-    const wf = workflowIdFor(si.id);
-
-    // Idempotent: confirming again returns the workflow that already exists.
-    const existing = running.get(wf) ?? ((await events.list(wf)).length ? Promise.resolve(events.list(wf)) : undefined);
-    if (existing) {
-      if (body.data.wait) await existing;
-      return reply.code(200).send({ ok: true, workflowId: wf, started: false, state: await workflowState(si) });
-    }
-
-    const pace = paceMs > 0 ? () => new Promise<void>((r) => setTimeout(r, paceMs)) : undefined;
-    const run = runWorkflow(
-      { env, store: events, pace },
-      { invoiceId: si.id, invoice: si.invoice, asOf: si.asOf, scenario: scenarioOf(si), profile: body.data.profile, routeId: body.data.routeId },
-    ).finally(() => running.delete(wf));
-    run.catch((e) => app.log.error(e, `workflow ${wf} stopped`));
-    running.set(wf, run);
-    if (body.data.wait) await run.catch(() => undefined);
-    return reply.code(202).send({ ok: true, workflowId: wf, started: true, state: await workflowState(si) });
+    const { profile, routeId, wait } = body.data;
+    return withInvoiceAction(req.params.id, reply, async (si) => {
+      const wf = workflowIdFor(si.id);
+      const existing = running.get(wf);
+      if (existing || (await events.list(wf)).length) {
+        if (wait) await existing?.catch(() => undefined);
+        return reply.code(200).send({ ok: true, workflowId: wf, started: false, state: await workflowState(si) });
+      }
+      if (!si.scenarioId || requests.get(si.id)) {
+        return reply.code(409).send({ ok: false, code: 'BUYER_APPROVAL_REQUIRED', message: 'Settlement starts when the buyer approves a valid payment link.' });
+      }
+      const run = startWorkflow(si, { profile, routeId });
+      if (wait) await run.catch(() => undefined);
+      return reply.code(202).send({ ok: true, workflowId: wf, started: true, state: await workflowState(si) });
+    });
   });
 
   app.get<{ Params: { id: string } }>('/api/invoices/:id/workflow', async (req, reply) => {
@@ -178,7 +307,7 @@ export async function buildApp(opts: AppOptions) {
     if (!si) return reply.code(404).send(notFound(req.params.id));
     const wf = workflowIdFor(si.id);
     const log = await events.list(wf);
-    return { workflowId: wf, state: log.at(-1)?.type ?? null, running: running.has(wf), events: log };
+    return { workflowId: wf, state: log.at(-1)?.type ?? null, running: running.has(wf), events: log, paymentRequest: paymentRequestFor(si.id) };
   });
 
   /** Live timeline: replays the log so far, then pushes each new event. Closes after AUDITED. */
@@ -202,7 +331,12 @@ export async function buildApp(opts: AppOptions) {
       res.write(`id: ${e.seq}\nevent: workflow\ndata: ${json(e)}\n\n`);
       if (isTerminal(e.type as WorkflowState)) close();
     };
-    const unsubscribe = events.subscribe(wf, send);
+    const queued: StoredEvent[] = [];
+    let replaying = true;
+    const unsubscribe = events.subscribe(wf, (event) => {
+      if (replaying) queued.push(event);
+      else send(event);
+    });
     const heartbeat = setInterval(() => !closed && res.write(': keep-alive\n\n'), 15_000);
     function close() {
       if (closed) return;
@@ -212,8 +346,10 @@ export async function buildApp(opts: AppOptions) {
       res.write('event: end\ndata: {}\n\n');
       res.end();
     }
-    req.raw.on('close', close);
+    res.once('close', close);
     for (const e of await events.list(wf)) send(e);
+    replaying = false;
+    for (const e of queued) send(e);
   });
 
   app.get<{ Params: { id: string }; Querystring: { download?: string } }>('/api/invoices/:id/realisation-record', async (req, reply) => {
@@ -272,6 +408,30 @@ export async function buildApp(opts: AppOptions) {
   });
 
   app.get('/api/ledger/transactions', async () => (await env.client.committed()).slice().reverse());
+
+  app.get('/api/bank/audit-report', async (req, reply) => {
+    const query = BankAuditQuery.safeParse(req.query);
+    if (!query.success) return reply.code(400).send({ ok: false, code: 'INVALID_PERIOD', message: 'Choose a valid month and year.' });
+    const [year, month] = toZoned(env.clock.now(), 'Asia/Kolkata').date.split('-').map(Number);
+    const period = auditPeriod(query.data.year ?? year!, query.data.month ?? month!);
+    const client = env.client;
+    const report = await buildBankAuditReport(events, (id) => client.latestAnchor(id), period);
+    reply.header('cache-control', 'no-store');
+    if (query.data.format === 'csv') {
+      const name = `corridoros-audit-${period.year}-${String(period.month).padStart(2, '0')}.csv`;
+      return reply.type('text/csv; charset=utf-8').header('content-disposition', `attachment; filename="${name}"`).send(bankAuditCsv(report));
+    }
+    return report;
+  });
+
+  app.get<{ Params: { workflowId: string } }>('/api/bank/audit-report/:workflowId', async (req, reply) => {
+    const id = req.params.workflowId;
+    const log = await events.list(id);
+    if (!log.length) return reply.code(404).send({ ok: false, code: 'WORKFLOW_NOT_FOUND', message: 'No workflow evidence is available.' });
+    const evidence = paymentEvidence(id, log, await env.client.latestAnchor(id))!;
+    const invoice = evidence.payment.invoiceId ? store.get(evidence.payment.invoiceId)?.invoice : undefined;
+    return { ...evidence, exporter: invoice?.exporter.name ?? null, buyer: invoice?.buyer.name ?? null };
+  });
 
   /** Bank operations desk: compliance queue, in-flight settlements, liquidity and limits, exceptions. */
   app.get('/api/bank/overview', async () => {

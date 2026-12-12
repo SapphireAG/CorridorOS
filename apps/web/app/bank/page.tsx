@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { BankAuditReport } from '@/components/BankAuditReport';
 import { Card, PageTitle, SimulatedTag, StatusChip } from '@/components/ui';
 import { api } from '@/lib/api';
 import { ist, money } from '@/lib/format';
@@ -24,15 +25,19 @@ function Section({ title, children, aside }: { title: string; children: React.Re
   );
 }
 
-export default async function BankPage() {
-  const b = await api.bank();
+export default async function BankPage({ searchParams }: { searchParams: Promise<{ month?: string | string[]; year?: string | string[] }> }) {
+  const { month, year } = await searchParams;
+  const filter = new URLSearchParams();
+  if (typeof month === 'string' && /^(0?[1-9]|1[0-2])$/.test(month)) filter.set('month', month);
+  if (typeof year === 'string' && /^\d{4}$/.test(year) && Number(year) >= 1900 && Number(year) <= 9998) filter.set('year', year);
+  const [b, report] = await Promise.all([api.bank(), api.bankAudit(filter)]);
   if (!b) return null;
   const th = 'px-5 py-2 text-left text-xs font-medium text-muted';
   const td = 'px-5 py-2.5 align-top';
   return (
     <>
-      <PageTitle title="Bank operations" sub={`ADBankIN operations desk (demo user) · as of ${ist(b.asOf)}`} />
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className="print:hidden"><PageTitle title="Bank operations" sub={`ADBankIN operations desk (demo user) · as of ${ist(b.asOf)}`} /></div>
+      <div className="grid gap-6 lg:grid-cols-3 print:hidden">
         <Card className="p-5">
           <div className="text-xs text-muted">FX provider tINR liquidity</div>
           <div className="mt-1 text-2xl font-semibold tabular-nums">{money(b.liquidity.fxProviderTinr, { trimZeroMinor: true })}</div>
@@ -54,7 +59,9 @@ export default async function BankPage() {
         </Card>
       </div>
 
-      <div className="mt-6 space-y-6">
+      {report ? <BankAuditReport report={report} /> : null}
+
+      <div className="mt-6 space-y-6 print:hidden">
         <Section title="Exceptions and fallbacks">
           {b.exceptions.length === 0 ? (
             <p className="px-5 py-4 text-sm text-muted">None. Run scenarios d, e and f from the Exporter view to see a fallback, a short payment and a duplicate.</p>

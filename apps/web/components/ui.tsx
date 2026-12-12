@@ -12,6 +12,11 @@ export function SimulatedTag({ className = '' }: { className?: string }) {
 }
 
 const STATUS: Record<string, { label: string; cls: string }> = {
+  BUYER_REQUEST_PENDING: { label: 'Waiting for buyer', cls: 'bg-amber-50 text-amber-800' },
+  BUYER_REQUEST_EXPIRED: { label: 'Payment link expired', cls: 'bg-amber-50 text-amber-800' },
+  BUYER_REQUEST_REVIEW_REQUIRED: { label: 'Request needs review', cls: 'bg-fail-soft text-fail' },
+  BUYER_REQUEST_APPROVED: { label: 'Buyer approved', cls: 'bg-emerald-50 text-pass' },
+  BUYER_AUTHORIZED: { label: 'Buyer authorized', cls: 'bg-emerald-50 text-pass' },
   QUOTED: { label: 'Quoted', cls: 'bg-accent-soft text-accent' },
   COMPLIANCE_FAILED: { label: 'Compliance failed', cls: 'bg-fail-soft text-fail' },
   INVOICE_RECEIVED: { label: 'Received', cls: 'bg-accent-soft text-accent' },

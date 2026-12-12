@@ -17,6 +17,9 @@ The exporter sees net INR landed and the landing time per route before committin
 compliance queue, in-flight settlements, liquidity and exceptions. The auditor recomputes any payment's hash
 chain and checks it against the anchor on the shared ledger.
 
+Start with the [hackathon handbook](docs/HACKATHON-GUIDE.md) for the product walkthrough, code map, demo
+script, and feature recipes.
+
 ## Architecture
 
 The workflow engine reaches the rails only through `RouteAdapter`, so adding a third rail means writing one

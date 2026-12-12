@@ -51,6 +51,7 @@ export function candidate(
     createdAt: '2026-11-20T10:30:00.000Z',
     expiresAt: '2026-11-20T10:31:00.000Z',
     send: money('SGD', 1_234_000n),
+    payerDebit: money('SGD', 1_234_000n),
     midRate: '64.85',
     appliedRate: '64.85',
     spreadBps: '0',

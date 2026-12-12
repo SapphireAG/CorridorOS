@@ -13,6 +13,12 @@ const lines = (x: unknown) => (Array.isArray(x) ? (x as string[]) : []);
 function describe(e: WorkflowEvent): { title: string; detail: string[]; tone: Tone } {
   const p = e.payload as P;
   switch (e.type) {
+    case 'BUYER_AUTHORIZED':
+      return {
+        title: 'Buyer authorized payment',
+        tone: 'done',
+        detail: [`${String(p.buyerName)} approved ${money(p.debit as MoneyWire)} via ${label(p.routeId)}.`, `Request ${String(p.requestId)} · approved ${ist(String(p.approvedAt))} (wall clock).`],
+      };
     case 'INVOICE_RECEIVED': {
       const reg = p.registry as P;
       return {
@@ -88,7 +94,7 @@ function describe(e: WorkflowEvent): { title: string; detail: string[]; tone: To
         ],
       };
     case 'SETTLEMENT_FAILED':
-      return { title: 'Settlement failed on every route', tone: 'fail', detail: [String(p.reason ?? ''), ...lines(p.explanation)].filter(Boolean) };
+      return { title: p.code === 'BUYER_REVIEW_REQUIRED' ? 'Authorized payment needs review' : 'Settlement failed on every route', tone: 'fail', detail: [String(p.reason ?? ''), ...lines(p.explanation)].filter(Boolean) };
     case 'PAID_OUT':
       return {
         title: `INR credited: ${money(p.credit as MoneyWire)}`,

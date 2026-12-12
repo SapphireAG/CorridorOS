@@ -15,6 +15,7 @@ import {
 } from '@corridor/core';
 import { quoteAll, type RouteAdapter, type RouteContext, type Settlement } from '@corridor/routes';
 import { workflowIdFor, type DemoEnv, type Scenario } from '@corridor/scenarios';
+import { checkPaymentQuote, type BuyerAuthorization } from '../payment-requests';
 import { idempotencyKey, type EventStore, type StoredEvent } from './store';
 
 export interface WorkflowRequest {
@@ -26,6 +27,7 @@ export interface WorkflowRequest {
   profile: Profile;
   /** The exporter may confirm a route other than the recommended one, if it is eligible. */
   routeId?: RouteId;
+  buyerAuthorization?: BuyerAuthorization;
 }
 
 export interface EngineDeps {
@@ -77,6 +79,16 @@ export async function runWorkflow(deps: EngineDeps, req: WorkflowRequest): Promi
     env.clock.set(iso);
     return iso;
   };
+
+  const authorization = req.buyerAuthorization;
+  if (authorization) {
+    await step('BUYER_AUTHORIZED', { requestId: authorization.requestId }, async () => ({
+      type: 'BUYER_AUTHORIZED',
+      at: req.asOf,
+      actor: 'Buyer (simulated)',
+      payload: authorization,
+    }));
+  }
 
   // 1. Received: register the invoice hash on the shared ledger. A second presentation is rejected.
   const received = await step('INVOICE_RECEIVED', { hash }, async () => {
@@ -161,10 +173,25 @@ export async function runWorkflow(deps: EngineDeps, req: WorkflowRequest): Promi
     payload: { profile: req.profile, candidates: candidates.map(quoteSummary), recommended: decision.recommended, explanation: decision.explanation },
   }));
 
+  async function stopForReview(reason: string, iso: string) {
+    await step('SETTLEMENT_FAILED', {}, async () => ({
+      type: 'SETTLEMENT_FAILED',
+      at: at(iso),
+      actor: SYSTEM,
+      payload: { code: 'BUYER_REVIEW_REQUIRED', lastRoute: authorization?.routeId, reason, explanation: ['Review the authorized payment and its workflow.'] },
+    }));
+    return finish();
+  }
+
+  if (authorization) {
+    const reason = checkPaymentQuote(authorization, req.invoice, candidates);
+    if (reason) return stopForReview(reason, req.asOf);
+  }
+
   // 4-6. Select, settle, and fall back if settlement fails before finality.
   const override = req.routeId && candidates.find((x) => x.routeId === req.routeId && x.eligible) ? req.routeId : undefined;
   let choice: { routeId: RouteId; quote: Quote; chosenBy: 'optimizer' | 'exporter'; explanation: string[] } | undefined;
-  const first = override ?? decision.recommended;
+  const first = authorization?.routeId ?? override ?? decision.recommended;
   const firstQuote = candidates.find((x) => x.routeId === first)?.quote;
   if (first && firstQuote) {
     choice = {
@@ -217,6 +244,11 @@ export async function runWorkflow(deps: EngineDeps, req: WorkflowRequest): Promi
       settlement = (settledEvent.payload as { settlement: Settlement }).settlement;
       break;
     }
+    if (authorization) {
+      const current = await env.contextFor(req.invoiceId, req.invoice, ctx.now);
+      const reason = checkPaymentQuote(authorization, req.invoice, await quoteAll(adapters, current));
+      if (reason) return stopForReview(reason, ctx.now.toISOString());
+    }
     const r = await adapter(ch.routeId).settle(ch.quote, ctx);
     if (r.ok) {
       settlement = r.value;
@@ -226,7 +258,7 @@ export async function runWorkflow(deps: EngineDeps, req: WorkflowRequest): Promi
         return {
           type: 'SETTLED',
           at: at(s.settledAt),
-          actor: ch.routeId === 'tokenized' ? 'DRUNIX ledger (PvP)' : 'Correspondent network (simulated)',
+          actor: ch.routeId === 'tokenized' ? 'Permissioned ledger (PvP)' : 'Correspondent network (simulated)',
           payload: {
             attempt,
             routeId: ch.routeId,
@@ -239,6 +271,10 @@ export async function runWorkflow(deps: EngineDeps, req: WorkflowRequest): Promi
         };
       });
       break;
+    }
+
+    if (authorization) {
+      return stopForReview(`The authorized rail could not settle (${r.message}). Check its outcome before authorizing another payment.`, ctx.now.toISOString());
     }
 
     // Failed. Before finality nothing moved, so re-quote on the remaining routes and try again.
