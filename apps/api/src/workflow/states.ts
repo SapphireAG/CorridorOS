@@ -8,6 +8,7 @@
  * the shared InvoiceRegistry, a compliance failure, and settlement failing on every route.
  */
 export const STATES = [
+  'BUYER_AUTHORIZED',
   'INVOICE_RECEIVED',
   'DUPLICATE_REJECTED',
   'COMPLIANCE_PASSED',
@@ -25,7 +26,8 @@ export const STATES = [
 export type WorkflowState = (typeof STATES)[number];
 
 export const TRANSITIONS: Record<WorkflowState | 'START', readonly WorkflowState[]> = {
-  START: ['INVOICE_RECEIVED'],
+  START: ['INVOICE_RECEIVED', 'BUYER_AUTHORIZED'],
+  BUYER_AUTHORIZED: ['INVOICE_RECEIVED'],
   INVOICE_RECEIVED: ['COMPLIANCE_PASSED', 'COMPLIANCE_FAILED', 'DUPLICATE_REJECTED'],
   DUPLICATE_REJECTED: ['AUDITED'],
   COMPLIANCE_FAILED: ['AUDITED'],

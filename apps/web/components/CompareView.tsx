@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useState } from 'react';
+import type { RouteId } from '@corridor/core';
 import { PROFILE_LABEL, PROFILES, type Profile } from '@corridor/core/optimizer';
 import { ist, rate } from '@/lib/format';
 import type { QuotesResponse } from '@/lib/types';
@@ -19,11 +20,13 @@ export function CompareView({
   invoiceId,
   initial,
   onConfirm,
+  onRequest,
   confirming = false,
 }: {
   invoiceId: string;
   initial: QuotesResponse;
-  onConfirm?: (profile: Profile, routeId: string) => void;
+  onConfirm?: (profile: Profile, routeId: RouteId) => void;
+  onRequest: (profile: Profile, routeId: RouteId) => void;
   confirming?: boolean;
 }) {
   const [profile, setProfile] = useState<Profile>(initial.decision.profile);
@@ -89,11 +92,24 @@ export function CompareView({
           {recommended ? `Recommended · ${PROFILE_LABEL[profile]} profile` : 'No recommendation'}
         </div>
         <h2 className="mt-1.5 text-2xl font-semibold leading-snug tracking-tight lg:text-3xl">{headline}</h2>
-        {onConfirm && recommended ? (
+        {recommended ? (
           <div className="mt-4 flex flex-wrap items-center gap-2">
+            <button type="button" className={primaryButtonCls} disabled={confirming || loading} onClick={() => onRequest(profile, recommended.routeId)}>
+              Request payment via {recommended.routeLabel}
+            </button>
+            {d.ranking.filter((r) => r.rank !== 1).map((r) => (
+              <button key={r.routeId} type="button" className={buttonCls} disabled={confirming || loading} onClick={() => onRequest(profile, r.routeId)}>
+                Request via {r.routeLabel}
+              </button>
+            ))}
+          </div>
+        ) : null}
+        {onConfirm && recommended ? (
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <span className="text-xs text-muted">Seeded demo</span>
             <button
               type="button"
-              className={primaryButtonCls}
+              className={buttonCls}
               disabled={confirming || loading}
               onClick={() => onConfirm(profile, recommended.routeId)}
             >

@@ -19,10 +19,10 @@ export interface AuditRow {
  * Verify runs here, in the browser: the same core/audit code the API uses recomputes every hash from
  * genesis and compares the result with the AuditAnchor read from the Auditor org's peer.
  */
-export function AuditViewer({ rows }: { rows: AuditRow[] }) {
+export function AuditViewer({ rows, initialWorkflowId }: { rows: AuditRow[]; initialWorkflowId?: string }) {
   const started = rows.filter((r) => r.events > 0);
   const [query, setQuery] = useState('');
-  const [selected, setSelected] = useState<string | null>(started[0]?.workflowId ?? null);
+  const [selected, setSelected] = useState<string | null>(initialWorkflowId ?? started[0]?.workflowId ?? null);
   const [data, setData] = useState<AuditResponse | null>(null);
   const [result, setResult] = useState<AnchorVerification | null>(null);
   const [tampered, setTampered] = useState(false);
@@ -35,13 +35,16 @@ export function AuditViewer({ rows }: { rows: AuditRow[] }) {
 
   useEffect(() => {
     if (!selected) return;
+    const controller = new AbortController();
     setResult(null);
     setTampered(false);
     setError(null);
-    fetch(`/api/audit/${encodeURIComponent(selected)}`, { cache: 'no-store' })
+    setData(null);
+    fetch(`/api/audit/${encodeURIComponent(selected)}`, { cache: 'no-store', signal: controller.signal })
       .then((r) => (r.ok ? (r.json() as Promise<AuditResponse>) : Promise.reject(new Error(`HTTP ${r.status}`))))
       .then(setData)
-      .catch((e: Error) => setError(`Could not load the audit chain (${e.message}).`));
+      .catch((e: Error) => { if (!controller.signal.aborted) setError(`Could not load the audit chain (${e.message}).`); });
+    return () => controller.abort();
   }, [selected]);
 
   const events = useMemo(() => {

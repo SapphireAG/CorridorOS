@@ -30,6 +30,8 @@ export interface Quote {
   createdAt: string;
   expiresAt: string;
   send: Money;
+  /** Amount debited from the payer by the simulated rail. */
+  payerDebit: Money;
   /** Decimal strings: INR per unit of the invoice currency. */
   midRate: string;
   appliedRate: string;
